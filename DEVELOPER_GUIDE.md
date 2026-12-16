@@ -37,6 +37,8 @@ Spring Boot app（`java-backend/` / `sentinel-cve-server.jar`）
 
 ## 3. 檔案與程式用途
 
+> 專案已分為 `app/`（應用程式與開發 VM）與 `db/`（資料庫 Vagrant VM）；下表除 `docker-compose.yml` 位於根目錄外，其餘路徑皆相對於 `app/`（例如 `src/main.tsx` 即 `app/src/main.tsx`）。
+
 | 檔案 | 用途 |
 |---|---|
 | `src/main.tsx` | React DOM 啟動點，將 `App` 掛載至 HTML root。 |
@@ -71,6 +73,7 @@ Spring Boot app（`java-backend/` / `sentinel-cve-server.jar`）
 | `java-backend/src/main/java/com/sentinelcve/config/DataSourceConfig.java` | 建立 HikariCP `DataSource`：優先讀取 `java-backend/config/db.properties`（由「資料庫連線管理」UI 寫入），其次 `DATABASE_URL`，最後 PG* 環境變數。 |
 | `java-backend/src/main/java/com/sentinelcve/config/DbConfigFileStore.java` / `db/DatabaseUrlUtil.java` | 讀寫本機 `config/db.properties` 覆寫檔，並負責 `postgres://user:pass@host:port/db` URL 的拆解/組裝。 |
 | `java-backend/src/main/java/com/sentinelcve/provider/ProductProviderService.java` | 官方版本與 CVE 相關 provider；負責 HTTP timeout、版本解析、穩定版篩選、NVD/OSV 映射，以及 NVD CPE 查詢（供 CPE 對照快取使用）。 |
+| `docker-compose.prod.yml` / `.env.production.example` / `scripts/*` | 正式區部署：只使用 Registry 映像（`REGISTRY`、`IMAGE_TAG`），PostgreSQL 與後端不對外開放埠、`POSTGRES_PASSWORD` 必填；`scripts/build-push.ps1` 建置推送映像，`scripts/prod-init.sh` 初始化（空庫自動建表），`scripts/prod-backup.sh` 備份。詳見 README §6。 |
 | `docker-compose.yml` | 啟動 PostgreSQL、後端(Spring Boot)、前端(Nginx) 三個服務；後端由 `java-backend/Dockerfile` 建置，對外映射 `5173:5173`；前端由 `Dockerfile.frontend` 建置，對外映射 `8080:8080` 並透過 `nginx.frontend.conf` 把 `/api/*` proxy 到後端；皆設定 healthcheck。 |
 | `.dockerignore` | 排除 dependencies、dist、Git、`.env` 與本機器雜項。 |
 | `package.json` | 前端專用 scripts 與 npm dependencies；`dev` 為 `vite`、`build` 為 `vite build`、`lint` 為 `tsc --noEmit`。 |
@@ -284,6 +287,7 @@ Rule 必須啟用，且需符合：
 ## 12. 開發與驗證
 
 ```bash
+cd app
 npm ci
 npm run dev
 npm run lint
@@ -296,7 +300,8 @@ mvn -q -DskipTests package
 - `npm run lint` 是 TypeScript `--noEmit` 檢查。
 - `npm run build` 僅建置 Vite 前端靜態檔案。
 - `mvn test` 執行 Spring Boot 後端測試；`mvn -q -DskipTests package` 會產出 `target/sentinel-cve-server.jar`。
-- 健康檢查：`GET http://localhost:5173/api/health`（後端容器）或 `GET http://localhost:8080/api/health`（經由前端 nginx proxy）。
+- 測試環境（App 不使用 Docker，VM 內已安裝 Docker 供建置/驗證正式區映像）：執行 `app\sentinel-cve-dev\start.bat` 啟動 Vagrant VM（dev `192.168.56.21`、DB `192.168.56.22`），前端 `http://192.168.56.21:8080`、後端 `http://192.168.56.21:5173/api/health`，詳見 README「測試環境：Vagrant 開發 VM」。VM 內以 systemd 服務 `sentinel-backend`/`sentinel-frontend` 執行，修改後端程式碼後需重啟 `sentinel-backend`。
+- 健康檢查：`GET http://localhost:5173/api/health`（後端容器）或 `GET http://localhost:8080/api/health`（經由前端 nginx proxy）；在開發 VM 則將 `localhost` 換成 `192.168.56.21`。
 - 修改排程時必須測試：首次發送、無變化去重、Webhook 失敗重試、手動強制發送、CLOSED 排除、last/next run 更新。
 - 修改 Provider 時必須測試穩定版篩選、rate limit、timeout、網頁格式變更與無結果情境。
 

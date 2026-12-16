@@ -146,7 +146,7 @@ export const DbConnectionManager: React.FC = () => {
               value={host}
               onChange={(e) => setHost(e.target.value)}
               disabled={loading}
-              placeholder="例如 192.168.100.20"
+              placeholder="例如 192.168.56.22"
               className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-mono focus:outline-none focus:border-cyan-500 shadow-2xs disabled:bg-slate-100"
             />
           </div>

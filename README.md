@@ -16,11 +16,13 @@
    - [多階段建構 Dockerfile](#多階段建構-dockerfile)
    - [Docker Compose 服務配置](#docker-compose-服務配置)
 5. [Docker 部署、建置與重建指令指南](#-docker-部署建置與重建指令指南)
+   - [測試環境：Vagrant 開發 VM](#0-測試環境vagrant-開發-vm不使用-docker建議方式)
    - [本地非容器化開發 (Local Dev)](#1-本地非容器化開發-local-dev)
    - [使用 Docker Compose 一鍵啟動](#2-使用-docker-compose-一鍵啟動)
    - [使用 Docker CLI 手動建置與執行](#3-使用-docker-cli-手動建置與執行)
    - [完整容器重建與更新流程 (Rebuild Workflow)](#4-完整容器重建與更新流程-rebuild-workflow)
    - [日誌查看與健康檢查 (Logs & Health check)](#5-日誌查看與健康檢查-logs--health-check)
+   - [正式區部署與初始化](#6-正式區部署與初始化registry--docker-composeprodyml)
 
 ---
 
@@ -234,6 +236,52 @@ volumes:
 
 ## 🛠️ Docker 部署、建置與重建指令指南
 
+### 目錄結構
+
+專案分為「應用程式（`app/`）」與「資料庫（`db/`）」兩個資料夾，根目錄只留共用文件與設定：
+
+```
+.
+├── app/                         應用程式
+│   ├── src/                     React 前端原始碼
+│   ├── java-backend/            Spring Boot 後端
+│   ├── sentinel-cve-dev/        開發/測試 Vagrant VM（App 原生執行；內建 Docker 供建置/驗證映像）
+│   ├── index.html, package.json, package-lock.json, tsconfig.json, vite.config.ts, metadata.json
+│   ├── Dockerfile.frontend, nginx.frontend.conf, .dockerignore
+│   └── assets/, dist/, node_modules/   （建置/依賴產物，不納入版控）
+├── db/                          資料庫 Vagrant VM（Vagrantfile，PostgreSQL；未納入版控）
+├── docker-compose.yml           Docker 部署（build context 指向 app/）
+├── .env / .env.example          環境變數
+└── README.md, DEVELOPER_GUIDE.md, EMAIL_SMTP_GUIDE.md
+```
+
+以下文件中除 `docker-compose.yml`、`.env*` 與文件本身外，其餘路徑（`src/`、`java-backend/`、`package.json` 等）皆相對於 `app/`。
+
+### 0. 測試環境：Vagrant 開發 VM（不使用 Docker，建議方式）
+
+測試環境不在本機（Windows）執行，而是跑在 `app/sentinel-cve-dev/` 的 Vagrant VM（Rocky Linux 9）內：後端（Spring Boot，5173）與前端（Vite dev server，8080，支援熱重載）皆以 **systemd 服務原生執行，不使用 Docker**（待開發完成後再包成 Docker）。資料庫沿用獨立的 `db` VM。
+
+| VM | 目錄 | IP | 內容 |
+| --- | --- | --- | --- |
+| 資料庫 | `db/`（未納入版控） | `192.168.56.22` | PostgreSQL 16（VM 內以 Docker 執行，Port 5432） |
+| 開發/測試 | `app/sentinel-cve-dev/` | `192.168.56.21` | JDK 21、Maven、Node.js 20；`sentinel-backend`、`sentinel-frontend` systemd 服務 |
+
+```bash
+# 一鍵啟動兩台 VM 並做健康檢查（先啟動 DB VM，再啟動 dev VM）；停止則執行 stop.bat
+app\sentinel-cve-dev\start.bat
+
+# 首次啟動會自動下載 box、安裝 JDK/Maven/Node、npm install，並註冊 systemd 服務，需要數分鐘
+```
+
+- 存取網址：前端 `http://192.168.56.21:8080`，後端 `http://192.168.56.21:5173/api/health`。
+- `app/` 資料夾以 Vagrant 同步資料夾掛載到 VM 的 `/vagrant`，在本機編輯程式碼 VM 內立即可見（前端以 polling 偵測變更並熱重載）；`node_modules` 與 `java-backend/target` 以 VM 本地磁碟 bind mount，不會寫回 Windows。
+- 後端為 `mvn spring-boot:run`，修改後端程式碼後需重啟：`cd app\sentinel-cve-dev && vagrant ssh -c "sudo systemctl restart sentinel-backend"`（若 `vagrant ssh` 因私鑰權限卡住，可改用 `vagrant ssh-config` 取得金鑰資訊後以 `ssh` 連線）。
+- 服務環境變數集中於 VM 內 `/etc/sentinel-cve/dev.env`（來源 `app/sentinel-cve-dev/dev.env`，修改後執行 `vagrant provision`）。資料庫連線以 `app/java-backend/config/db.properties`（系統管理 > 資料庫連線管理）優先，目前指向 `192.168.56.22:5432`。
+- 為避免 Node.js 在 SELinux enforcing 下被 systemd 啟動時當掉，provision 會將此 VM 的 SELinux 設為 permissive（僅限開發/測試 VM）。
+- 不使用時：`vagrant halt`（於各 VM 目錄）釋放資源。
+
+以下「本地非容器化開發」為不使用上述 VM、直接在主機執行前後端的替代作法。
+
 ### 1. 本地非容器化開發 (Local Dev)
 
 如果您希望直接在主機上執行，需先準備一個可連線的 PostgreSQL，以下三種方式擇一即可：
@@ -248,11 +296,10 @@ docker run -d --name sentinel-cve-db -p 5432:5432 \
 
 **方式 B：使用 Vagrant VM（無 Docker Desktop 環境時的替代方案，本機開發實際採用）**
 
-本專案在 `sentinel-cve-db/`（未納入版本控制，需自行建立或已存在於本機）提供一份獨立的 `Vagrantfile`，會啟動一台 Rocky Linux 9 VM，並在 VM 內以 Docker 執行 PostgreSQL 16 容器，固定以私有網路 IP `192.168.100.20:5432` 對外提供連線，不需佔用/依賴主機上的 Docker：
+本專案在 `db/`（未納入版本控制，需自行建立或已存在於本機）提供一份獨立的 `Vagrantfile`，會啟動一台 Rocky Linux 9 VM，並在 VM 內以 Docker 執行 PostgreSQL 16 容器，固定以私有網路 IP `192.168.56.22:5432` 對外提供連線，不需佔用/依賴主機上的 Docker：
 
 ```bash
-cd sentinel-cve-db
-
+cd db
 # 首次啟動（會自動下載 box、開機、於 VM 內安裝 Docker 並啟動 Postgres 容器）
 vagrant up
 
@@ -264,7 +311,7 @@ vagrant status
 vagrant halt
 ```
 
-啟動後將 `DATABASE_URL` 指向該 VM 位址，例如：`postgres://sentinel:sentinel@192.168.100.20:5432/sentinel_cve`。
+啟動後將 `DATABASE_URL` 指向該 VM 位址，例如：`postgres://sentinel:sentinel@192.168.56.22:5432/sentinel_cve`。
 
 **方式 C：連接既有/外部 PostgreSQL**
 
@@ -278,19 +325,20 @@ cp .env.example .env
 
 再編輯 `.env`，依您選擇的方式設定 `DATABASE_URL`（格式為 `postgres://<帳號>:<密碼>@<主機>:<Port>/<資料庫名稱>`）：
 - 方式 A（本機 Docker 容器）：`.env.example` 內的預設值即可直接使用，無需修改。
-- 方式 B（Vagrant VM）：需將主機部分改為 VM 的私有網路 IP `192.168.100.20`（Port 仍為 `5432`）。
+- 方式 B（Vagrant VM）：需將主機部分改為 VM 的私有網路 IP `192.168.56.22`（Port 仍為 `5432`）。
 - 方式 C（既有/外部 PostgreSQL）：改為該主機的實際連線資訊。
 
 接續啟動前後端：
 
 ```bash
 # 前端：安裝套件並啟動 Vite dev server（熱重載，預設 8080）
+cd app
 npm install
 npm run dev
 
 # 後端：另開一個終端機，啟動 Spring Boot（需 Java 21 + Maven，預設埠號 5173）
 # 會自動讀取專案根目錄的 .env；若未建立 .env，也可改用 export 設定環境變數
-cd java-backend
+cd app/java-backend
 mvn spring-boot:run
 ```
 
@@ -330,7 +378,7 @@ docker run -d --name sentinel-cve-db --network sentinel-net \
   postgres:16-alpine
 
 # 建置並執行後端容器 (使用 java-backend/Dockerfile)
-docker build -f java-backend/Dockerfile -t sentinel-cve-backend:latest .
+docker build -f app/java-backend/Dockerfile -t sentinel-cve-backend:latest ./app
 
 # 執行後端容器 (帶入 NVD_API_KEY 與 DATABASE_URL)
 docker run -d \
@@ -344,7 +392,7 @@ docker run -d \
   sentinel-cve-backend:latest
 
 # 建置並執行前端容器 (使用 Dockerfile.frontend；容器名稱需為 "backend" 才能被 nginx.frontend.conf 的 proxy_pass 解析到)
-docker build -f Dockerfile.frontend -t sentinel-cve-frontend:latest .
+docker build -f app/Dockerfile.frontend -t sentinel-cve-frontend:latest ./app
 docker run -d \
   --name sentinel-cve-frontend \
   --network sentinel-net \
@@ -396,3 +444,43 @@ curl -I http://localhost:8080/api/health
 curl -I http://localhost:5173/api/health
 ```
 若皆回傳 `HTTP/1.1 200 OK`（`/api/health` 並包含 `{"status":"ok"}`）即代表前後端服務與 proxy 皆正常運作！
+
+---
+
+### 6. 正式區部署與初始化（Registry + `docker-compose.prod.yml`）
+
+流程：在建置機把映像推到私有 Registry → 正式區 pull → 以 `scripts/prod-init.sh` 初始化。資料庫為 compose 內的 PostgreSQL 容器，**初始為乾淨空資料庫**（不含 demo 資料，資料表由後端首次啟動自動建立；`SEED_DEMO_DATA` 在正式區固定為 `false`）。
+
+| 檔案 | 用途 |
+| --- | --- |
+| `docker-compose.prod.yml` | 正式區用，只使用 `image:`（不 build）；PostgreSQL 與後端**不對外開放埠**，僅前端對外（`HTTP_PORT`，預設 8080）；`POSTGRES_PASSWORD`、`REGISTRY`、`APP_URL` 必填 |
+| `.env.production.example` | 正式區環境變數範本，複製為 `.env.production`（已被 `.gitignore` 排除，勿提交） |
+| `scripts/build-push.ps1` | 建置前端/後端映像並推送到 Registry（Windows PowerShell） |
+| `scripts/prod-init.sh` | 正式區初始化：檢查必填項與弱密碼 → pull → `up -d` → 等待健康檢查通過 |
+| `scripts/prod-backup.sh` | 以 `pg_dump` 備份資料庫為帶時間戳的 `.sql.gz` |
+
+**1. 建置並推送映像（建置機，需 Docker）**
+```powershell
+docker login registry.example.com
+scripts\build-push.ps1 -Registry registry.example.com/sentinel -Tag 1.0.0
+```
+
+**2. 正式區初始化（只需 `docker-compose.prod.yml`、`.env.production`、`scripts/`）**
+```bash
+cp .env.production.example .env.production   # 填入 REGISTRY、IMAGE_TAG、強密碼 POSTGRES_PASSWORD、APP_URL
+docker login registry.example.com
+scripts/prod-init.sh                          # 成功會顯示已初始化且資料庫為空
+```
+首次啟動後，到系統 UI 設定 NVD API Key、SMTP、Webhook、部門/專案經理清單等；這些不會預先寫入。
+
+**3. 升級 / 回滾**：修改 `.env.production` 的 `IMAGE_TAG`，再執行 `scripts/prod-init.sh`（資料 volume 保留）。回滾即改回舊 tag。升級前建議先備份。
+
+**4. 備份 / 還原**
+```bash
+scripts/prod-backup.sh ./backups                                   # 備份
+gunzip -c backups/<檔名>.sql.gz | docker exec -i sentinel-cve-db psql -U sentinel -d sentinel_cve   # 還原到空庫
+```
+
+**5. HTTPS**：前端 Nginx 只提供 HTTP（`HTTP_PORT`），請在前方放 TLS 反向代理（公司 LB / Nginx / Traefik）並將 `APP_URL` 設為對外的 https 網址。
+
+> 後端映像以非 root 使用者（`sentinel`）執行。此流程已在 dev VM（內建 Docker）實測：建置兩個映像、以 prod compose 啟動，確認資料庫為空並自動建表、`/api/health` 與前端回 200、備份指令可用。

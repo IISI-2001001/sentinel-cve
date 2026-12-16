@@ -10,7 +10,12 @@ FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
-COPY --from=backend /build/target/sentinel-cve-server.jar /app/app.jar
+RUN addgroup -S sentinel && adduser -S sentinel -G sentinel \
+    && mkdir -p /app/config && chown -R sentinel:sentinel /app
+
+COPY --from=backend --chown=sentinel:sentinel /build/target/sentinel-cve-server.jar /app/app.jar
+
+USER sentinel
 
 EXPOSE 5173
 

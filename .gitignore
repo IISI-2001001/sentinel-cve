@@ -8,12 +8,14 @@ coverage/
 *.log
 .env*
 !.env.example
+!.env.production.example
+backups/
 .ssh/
 *.pem
 *.key
 .vagrant/
-sentinel-cve-db/
-java-backend/config/
+db/
+app/java-backend/config/
 start-local.bat
 stop-local.bat
 stop-local.ps1

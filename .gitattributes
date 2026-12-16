@@ -1,0 +1,2 @@
+app/sentinel-cve-dev/* text eol=lf
+scripts/*.sh text eol=lf

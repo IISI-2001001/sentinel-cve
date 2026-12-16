@@ -1,8 +1,10 @@
 node_modules
+**/node_modules
 dist
 target
+**/target
 .git
 .env
 .DS_Store
 npm-debug.log
-sentinel-cve-db/
+sentinel-cve-dev/

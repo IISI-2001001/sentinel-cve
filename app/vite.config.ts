@@ -18,7 +18,13 @@ export default defineConfig(() => {
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // VITE_USE_POLLING=true is needed inside the Vagrant VM, where shared-folder (vboxsf)
+      // changes made on the Windows host do not emit inotify events.
+      watch: process.env.DISABLE_HMR === 'true'
+        ? null
+        : process.env.VITE_USE_POLLING === 'true'
+          ? {usePolling: true, interval: 1000}
+          : {},
       // Proxy API calls to the local backend during `npm run dev` (mirrors nginx's /api routing in production).
       proxy: {
         '/api': {
