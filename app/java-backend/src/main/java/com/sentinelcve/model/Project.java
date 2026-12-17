@@ -16,6 +16,9 @@ public class Project {
     private String department;
     private String ownerName;
     private String ownerEmail;
+    private String customerName;
+    private String contactName; // 客戶窗口姓名
+    private String contactEmail; // 客戶窗口 Email
     private List<String> secondaryContacts;
     private List<String> productIds;
     private List<ProjectProductBinding> productBindings;

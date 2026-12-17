@@ -107,6 +107,8 @@ Spring Boot 啟動時，`SentinelCveApplication` 會透過 `StateService.initAnd
 - 管理者可在「系統管理與設定中心 → 產品管理」（`CpeManager.tsx`）手動刷新單一產品、批次刷新全部（`/api/cpe-cache/refresh-all`，與 `SchedulerService` 的 CPE 自動更新排程呼叫同一函式）、手動新增/覆寫或刪除快取項目。
 - 此快取只影響 CVE 查詢時使用的 CPE 字串，**不會**建立或修改 `MonitoredProduct` 記錄本身。
 
+> 專案套用產品（`Project.productBindings`）以「`productId` + `environment`」為唯一識別：同一產品可在多個環境各有一筆綁定；掃描端點為 `POST /api/projects/:id/bindings/:productId/scan?environment=ENV`。專案另有選填欄位 `customerName`、`contactName`、`contactEmail`（客戶名稱與窗口），經 `PUT /api/projects/:id` 更新。
+
 ### 5.2 部署環境（依專案維護）
 
 `deployment_environments` **不是**全域資料表，而是 `Project` 物件上的 `deploymentEnvironments: string[]` 欄位（與 `data JSONB` 一起整批存取，沒有獨立 SQL 表、也沒有 `project_id` 外鍵關聯的獨立資料列）。原因是不同客戶/專案所需的部署環境不同（例如某些專案沒有 UAT、某些專案有額外的 DR 環境），環境清單天生應該「歸屬」於單一專案，因此設計上直接把它當成專案的一個屬性存放，而不是像 `departments`／`project_managers` 一樣獨立成全域對照表：

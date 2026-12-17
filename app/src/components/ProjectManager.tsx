@@ -477,6 +477,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [formDepartment, setFormDepartment] = useState('');
   const [formOwnerName, setFormOwnerName] = useState('');
   const [formOwnerEmail, setFormOwnerEmail] = useState('');
+  const [formCustomerName, setFormCustomerName] = useState('');
+  const [formContactName, setFormContactName] = useState('');
+  const [formContactEmail, setFormContactEmail] = useState('');
   const [formSecondary, setFormSecondary] = useState('');
   const [formSelectedProducts, setFormSelectedProducts] = useState<string[]>([]);
   const [formNotifyEmail, setFormNotifyEmail] = useState(false);
@@ -497,6 +500,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [bindEnvironment, setBindEnvironment] = useState<string>('');
   const [bindCustomNotes, setBindCustomNotes] = useState('');
   const [isEditingBinding, setIsEditingBinding] = useState(false);
+  // Batch add: target version per deployment environment (blank = skip that environment)
+  const [bindEnvVersions, setBindEnvVersions] = useState<Record<string, string>>({});
   const [newProjectEnvName, setNewProjectEnvName] = useState('');
 
   // Email Config Form State
@@ -552,6 +557,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormOwnerName('');
     setFormOwnerEmail('');
     setFormSecondary('');
+    setFormCustomerName('');
+    setFormContactName('');
+    setFormContactEmail('');
     setFormSelectedProducts([]);
     setFormNotifyEmail(false);
     setFormVersionNotifyEnabled(false);
@@ -572,6 +580,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormOwnerName(prj.ownerName);
     setFormOwnerEmail('');
     setFormSecondary('');
+    setFormCustomerName(prj.customerName || '');
+    setFormContactName(prj.contactName || '');
+    setFormContactEmail(prj.contactEmail || '');
     setFormSelectedProducts(prj.productIds || []);
     setFormNotifyEmail(prj.notifyEmail);
     setFormVersionNotifyEnabled(prj.versionNotifyEnabled !== false);
@@ -598,6 +609,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       department: formDepartment,
       ownerName: formOwnerName || '未指定負責人',
       ownerEmail: '',
+      customerName: formCustomerName.trim(),
+      contactName: formContactName.trim(),
+      contactEmail: formContactEmail.trim(),
       secondaryContacts: [],
       productIds: formSelectedProducts,
       notifyEmail: formNotifyEmail,
@@ -662,12 +676,24 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       alert('請選擇要套用的產品！');
       return;
     }
-    if (!bindTargetVersion.trim()) {
-      alert('請輸入此專案特定套用版本號！');
-      return;
-    }
-    if (!bindEnvironment) {
-      alert('請選擇部署環境！');
+
+    // Editing targets one (product, environment); adding can target several environments at once.
+    const targets: { environment: string; version: string }[] = isEditingBinding
+      ? [{ environment: bindEnvironment, version: bindTargetVersion.trim() }]
+      : Object.entries(bindEnvVersions)
+          .map(([environment, version]) => ({ environment, version: version.trim() }))
+          .filter((t) => t.version);
+    if (isEditingBinding) {
+      if (!bindTargetVersion.trim()) {
+        alert('請輸入此專案特定套用版本號！');
+        return;
+      }
+      if (!bindEnvironment) {
+        alert('請選擇部署環境！');
+        return;
+      }
+    } else if (targets.length === 0) {
+      alert('請至少在一個部署環境填入版本號！');
       return;
     }
 
@@ -675,28 +701,34 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     if (!prodObj) return;
 
     const existingBindings = activeProjectDetail.productBindings || [];
-    const existingBinding = existingBindings.find((b) => b.productId === prodObj.id);
-    const newBinding: ProjectProductBinding = {
-      productId: prodObj.id,
-      productName: prodObj.name,
-      vendor: prodObj.vendor,
-      cpeKeyword: prodObj.cpeKeyword,
-      targetVersion: bindTargetVersion.trim(),
-      environment: bindEnvironment,
-      customNotes: bindCustomNotes,
-      boundAt: existingBinding?.boundAt || new Date().toISOString(),
-      productCpe: prodObj.cpe,
-      autoScanEnabled: existingBinding?.autoScanEnabled ?? true,
-      scanIntervalMinutes: existingBinding?.scanIntervalMinutes ?? 1440,
-      lastScannedAt: existingBinding?.lastScannedAt,
-      detectedCveCount: existingBinding?.detectedCveCount ?? 0,
-      activeAlertCount: existingBinding?.activeAlertCount ?? 0,
-    };
+    const newBindings: ProjectProductBinding[] = targets.map(({ environment, version }) => {
+      const existingBinding = existingBindings.find(
+        (b) => b.productId === prodObj.id && (b.environment || '') === environment
+      );
+      return {
+        productId: prodObj.id,
+        productName: prodObj.name,
+        vendor: prodObj.vendor,
+        cpeKeyword: prodObj.cpeKeyword,
+        targetVersion: version,
+        environment,
+        customNotes: bindCustomNotes,
+        boundAt: existingBinding?.boundAt || new Date().toISOString(),
+        productCpe: prodObj.cpe,
+        autoScanEnabled: existingBinding?.autoScanEnabled ?? true,
+        scanIntervalMinutes: existingBinding?.scanIntervalMinutes ?? 1440,
+        lastScannedAt: existingBinding?.lastScannedAt,
+        detectedCveCount: existingBinding?.detectedCveCount ?? 0,
+        activeAlertCount: existingBinding?.activeAlertCount ?? 0,
+      };
+    });
 
     const updatedProductIds = Array.from(new Set([...activeProjectDetail.productIds, prodObj.id]));
     const updatedBindings = [
-      ...existingBindings.filter((b) => b.productId !== prodObj.id),
-      newBinding,
+      ...existingBindings.filter(
+        (b) => !targets.some((t) => b.productId === prodObj.id && (b.environment || '') === t.environment)
+      ),
+      ...newBindings,
     ];
 
     try {
@@ -715,6 +747,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         setBindingModalOpen(false);
         setBindProductId('');
         setBindTargetVersion('');
+        setBindEnvVersions({});
         setBindCustomNotes('');
         onRefreshData();
       }
@@ -724,13 +757,15 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     }
   };
 
-  const handleRemoveProductBinding = async (productId: string) => {
+  const handleRemoveProductBinding = async (productId: string, environment: string) => {
     if (!activeProjectDetail) return;
     if (!confirm('確定要自此專案解除該產品及版本的套用設定嗎？')) return;
 
-    const updatedProductIds = activeProjectDetail.productIds.filter((id) => id !== productId);
     const updatedBindings = (activeProjectDetail.productBindings || []).filter(
-      (b) => b.productId !== productId
+      (b) => !(b.productId === productId && (b.environment || '') === environment)
+    );
+    const updatedProductIds = activeProjectDetail.productIds.filter(
+      (id) => id !== productId || updatedBindings.some((b) => b.productId === id)
     );
 
     try {
@@ -756,11 +791,11 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   // Scans a single project's product binding (its specific target version) for CVEs via the
   // per-binding NVD CPE match endpoint, rather than a global per-MonitoredProduct scan.
   const [scanningBindingId, setScanningBindingId] = useState<string | null>(null);
-  const handleScanBinding = async (productId: string) => {
+  const handleScanBinding = async (productId: string, environment: string) => {
     if (!activeProjectDetail) return;
-    setScanningBindingId(productId);
+    setScanningBindingId(`${productId}::${environment}`);
     try {
-      const res = await fetch(`/api/projects/${activeProjectDetail.id}/bindings/${encodeURIComponent(productId)}/scan`, {
+      const res = await fetch(`/api/projects/${activeProjectDetail.id}/bindings/${encodeURIComponent(productId)}/scan?environment=${encodeURIComponent(environment)}`, {
         method: 'POST',
       });
       const result = await res.json();
@@ -998,7 +1033,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   // =========================================================================
   if (activeProjectDetail) {
     const prj = activeProjectDetail;
-    const prjProducts = products.filter((p) => prj.productIds?.includes(p.id));
+    // One row per binding (product + environment), so the same product can be applied to several environments.
+    const prjRows = (prj.productBindings || []).map((binding) => ({
+      binding,
+      p: products.find((x) => x.id === binding.productId) ||
+        ({ id: binding.productId, name: binding.productName, vendor: binding.vendor } as MonitoredProduct),
+    }));
     const prjTickets = tickets.filter((t) => t.projectId === prj.id);
     const activeTicketsCount = prjTickets.filter((t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
     const resolvedTicketsCount = prjTickets.filter((t) => t.status === 'RESOLVED').length;
@@ -1093,7 +1133,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <span>綁定監控產品</span>
               <Layers className="w-4 h-4 text-blue-600" />
             </div>
-            <div className="text-xl font-extrabold text-slate-900">{prjProducts.length} 個套件資產</div>
+            <div className="text-xl font-extrabold text-slate-900">{prjRows.length} 個套件資產</div>
             <p className="text-[11px] text-slate-400 mt-0.5">具備特定版號套用記錄</p>
           </div>
 
@@ -1182,7 +1222,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>3. 使用產品清單 ({prjProducts.length})</span>
+            <span>3. 使用產品清單 ({prjRows.length})</span>
           </button>
 
           <button
@@ -1257,6 +1297,15 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   <span>專案經理</span>
                 </span>
                 <div className="text-sm font-extrabold text-slate-900">{prj.ownerName || '未指定負責人'}</div>
+              </div>
+
+              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2 md:col-span-3">
+                <span className="text-xs font-bold text-slate-500">客戶與窗口資訊</span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-slate-800">
+                  <div><span className="text-xs text-slate-500 block">客戶名稱</span><span className="font-bold">{prj.customerName || '—'}</span></div>
+                  <div><span className="text-xs text-slate-500 block">窗口姓名</span><span className="font-bold">{prj.contactName || '—'}</span></div>
+                  <div><span className="text-xs text-slate-500 block">窗口 Mail</span><span className="font-bold break-all">{prj.contactEmail || '—'}</span></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1347,9 +1396,11 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
               <button
                 onClick={() => {
+                  onRefreshData();
                   setBindProductId(products[0]?.id || '');
                   setBindTargetVersion('');
                   setBindEnvironment('');
+                  setBindEnvVersions({});
                   setIsEditingBinding(false);
                   setBindingModalOpen(true);
                 }}
@@ -1370,13 +1421,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                全部 ({prjProducts.length})
+                全部 ({prjRows.length})
               </button>
               {(prj.deploymentEnvironments || []).map((env) => {
-                const envCount = prjProducts.filter((p) => {
-                  const binding = (prj.productBindings || []).find((b) => b.productId === p.id);
-                  return binding?.environment === env;
-                }).length;
+                const envCount = prjRows.filter((r) => r.binding.environment === env).length;
                 return (
                   <button
                     key={env}
@@ -1394,30 +1442,28 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             </div>
 
             {(() => {
-              const envFilteredProducts = prjProducts.filter((p) => {
-                if (productsEnvFilter === 'ALL') return true;
-                const binding = (prj.productBindings || []).find((b) => b.productId === p.id);
-                return binding?.environment === productsEnvFilter;
-              });
+              const envFilteredProducts = prjRows.filter((r) =>
+                productsEnvFilter === 'ALL' ? true : r.binding.environment === productsEnvFilter
+              );
 
               const sortedProducts = [...envFilteredProducts].sort((a, b) => {
                 if (!productsSortKey) return 0;
-                const bindingA = (prj.productBindings || []).find((bd) => bd.productId === a.id);
-                const bindingB = (prj.productBindings || []).find((bd) => bd.productId === b.id);
+                const bindingA = a.binding;
+                const bindingB = b.binding;
                 let valA: string | number = '';
                 let valB: string | number = '';
                 switch (productsSortKey) {
                   case 'name':
-                    valA = a.name.toLowerCase();
-                    valB = b.name.toLowerCase();
+                    valA = a.p.name.toLowerCase();
+                    valB = b.p.name.toLowerCase();
                     break;
                   case 'version':
-                    valA = (bindingA?.targetVersion || a.currentVersion || '').toLowerCase();
-                    valB = (bindingB?.targetVersion || b.currentVersion || '').toLowerCase();
+                    valA = (bindingA?.targetVersion || a.p.currentVersion || '').toLowerCase();
+                    valB = (bindingB?.targetVersion || b.p.currentVersion || '').toLowerCase();
                     break;
                   case 'latestVersion':
-                    valA = (a.latestVersion || '').toLowerCase();
-                    valB = (b.latestVersion || '').toLowerCase();
+                    valA = (a.p.latestVersion || '').toLowerCase();
+                    valB = (b.p.latestVersion || '').toLowerCase();
                     break;
                   case 'environment':
                     valA = (bindingA?.environment || '').toLowerCase();
@@ -1437,7 +1483,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 return 0;
               });
 
-              if (prjProducts.length === 0) {
+              if (prjRows.length === 0) {
                 return (
                   <div className="p-8 text-center text-slate-500 border border-dashed border-slate-200 rounded-2xl">
                     <Boxes className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -1504,12 +1550,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 bg-white">
-                    {sortedProducts.map((p) => {
-                      const binding = (prj.productBindings || []).find((b) => b.productId === p.id);
+                    {sortedProducts.map(({ p, binding }) => {
+                      const scanKey = `${binding.productId}::${binding.environment || ''}`;
                       const effectiveVersion = binding?.targetVersion || p.currentVersion || '未指定版本';
 
                       return (
-                        <tr key={p.id} className="hover:bg-slate-50/80 transition-colors align-top">
+                        <tr key={scanKey} className="hover:bg-slate-50/80 transition-colors align-top">
                           <td className="px-4 py-3.5">
                             <div className="font-extrabold text-slate-900 text-sm">{p.name}</div>
                           </td>
@@ -1549,13 +1595,13 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                           <td className="px-4 py-3.5 text-right">
                             <div className="flex items-center justify-end space-x-1.5">
                               <button
-                                onClick={() => handleScanBinding(p.id)}
-                                disabled={scanningBindingId === p.id}
+                                onClick={() => handleScanBinding(binding.productId, binding.environment || '')}
+                                disabled={scanningBindingId === scanKey}
                                 className="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex items-center space-x-1 transition-colors disabled:opacity-50"
                                 title="立即掃描此套用產品之 CVE 弱點"
                               >
-                                <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${scanningBindingId === p.id ? 'animate-spin' : ''}`} />
-                                <span>{scanningBindingId === p.id ? '掃描中…' : '立即掃描'}</span>
+                                <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${scanningBindingId === scanKey ? 'animate-spin' : ''}`} />
+                                <span>{scanningBindingId === scanKey ? '掃描中…' : '立即掃描'}</span>
                               </button>
 
                               <button
@@ -1575,7 +1621,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                               </button>
 
                               <button
-                                onClick={() => handleRemoveProductBinding(p.id)}
+                                onClick={() => handleRemoveProductBinding(binding.productId, binding.environment || '')}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                                 title="解除專案套用"
                               >
@@ -1844,7 +1890,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   <span>專案產品關聯弱點情報列表 (Vulnerabilities List)</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  彙整此專案套用之 {prjProducts.length} 個資產產品所涵蓋之所有 CVE 弱點、CVSS 評分與處置建議
+                  彙整此專案套用之 {prjRows.length} 個套用項目所涵蓋之所有 CVE 弱點、CVSS 評分與處置建議
                 </p>
               </div>
 
@@ -2165,46 +2211,82 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   )}
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    此專案特定套用版本號 (Target Version) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={bindTargetVersion}
-                    onChange={(e) => setBindTargetVersion(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    獨立設定此專案在生產/測試環境所實施之明確套件版號，此欄位為必填。
-                  </p>
-                </div>
+                {isEditingBinding ? (
+                  <>
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      此專案特定套用版本號 (Target Version) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={bindTargetVersion}
+                      onChange={(e) => setBindTargetVersion(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      獨立設定此專案在生產/測試環境所實施之明確套件版號，此欄位為必填。
+                    </p>
+                  </div>
 
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">
-                    部署環境 (Environment) <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    required
-                    disabled={isEditingBinding}
-                    value={bindEnvironment}
-                    onChange={(e: any) => setBindEnvironment(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  >
-                    {!bindEnvironment && <option value="">請選擇部署環境</option>}
-                    {environmentOptions.map((env) => (
-                      <option key={env} value={env}>
-                        {env}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    {isEditingBinding
-                      ? '部署環境於新增套用時決定，如需變更請解除套用後重新新增。'
-                      : '可於上方「部署環境設定」頁籤新增自訂部署環境。'}
-                  </p>
-                </div>
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      部署環境 (Environment) <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      required
+                      disabled={isEditingBinding}
+                      value={bindEnvironment}
+                      onChange={(e: any) => setBindEnvironment(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                    >
+                      {!bindEnvironment && <option value="">請選擇部署環境</option>}
+                      {environmentOptions.map((env) => (
+                        <option key={env} value={env}>
+                          {env}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      {isEditingBinding
+                        ? '部署環境於新增套用時決定，如需變更請解除套用後重新新增。'
+                        : '可於上方「部署環境設定」頁籤新增自訂部署環境。'}
+                    </p>
+                  </div>
+                  </>
+                ) : (
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">
+                      各部署環境之套用版本號 <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
+                      {(activeProjectDetail?.deploymentEnvironments || []).length === 0 && (
+                        <p className="p-3 text-[11px] text-slate-400">尚未設定部署環境，請先至「部署環境設定」頁籤新增。</p>
+                      )}
+                      {(activeProjectDetail?.deploymentEnvironments || []).map((env) => {
+                        const exists = (activeProjectDetail?.productBindings || []).some(
+                          (b) => b.productId === bindProductId && (b.environment || '') === env
+                        );
+                        return (
+                          <div key={env} className="flex items-center gap-3 px-3 py-2 bg-white">
+                            <span className="w-16 shrink-0 font-bold text-slate-800">{env}</span>
+                            <input
+                              type="text"
+                              value={bindEnvVersions[env] || ''}
+                              onChange={(e) => setBindEnvVersions({ ...bindEnvVersions, [env]: e.target.value })}
+                              placeholder="留空表示不套用"
+                              className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600"
+                            />
+                            {exists && <span className="text-[10px] text-amber-600 shrink-0">已存在，將更新</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      可一次替多個環境填入版本號；留空的環境不會建立。
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label className="block font-bold text-slate-800 mb-1">自訂備註 / 資產註記</label>
@@ -2412,6 +2494,39 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 </div>
 
                 {/* Action Buttons */}
+                {/* Customer & Contact Block */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
+                    <input
+                      type="text"
+                      value={formCustomerName}
+                      onChange={(e) => setFormCustomerName(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
+                      <input
+                        type="text"
+                        value={formContactName}
+                        onChange={(e) => setFormContactName(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
+                      <input
+                        type="email"
+                        value={formContactEmail}
+                        onChange={(e) => setFormContactEmail(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                   <button
                     type="button"
@@ -2527,6 +2642,39 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </div>
                 </div>
 
+                {/* Customer & Contact Block */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
+                    <input
+                      type="text"
+                      value={formCustomerName}
+                      onChange={(e) => setFormCustomerName(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
+                      <input
+                        type="text"
+                        value={formContactName}
+                        onChange={(e) => setFormContactName(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
+                      <input
+                        type="email"
+                        value={formContactEmail}
+                        onChange={(e) => setFormContactEmail(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                   <button
                     type="button"
@@ -2633,7 +2781,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredProjects.map((prj) => {
-            const prjProducts = products.filter((p) => prj.productIds?.includes(p.id));
+            const prjBindings = prj.productBindings || [];
             const freqBadge = getFrequencyLabel(prj.notifyFrequency);
 
             return (
@@ -2693,6 +2841,18 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       <span className="font-extrabold text-slate-900">{prj.ownerName}</span>
                     </div>
 
+                    {prj.customerName && (
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500">客戶:</span>
+                        <span className="font-bold text-slate-800">{prj.customerName}</span>
+                      </div>
+                    )}
+                    {(prj.contactName || prj.contactEmail) && (
+                      <div className="flex items-center justify-between text-[11px] gap-2">
+                        <span className="text-slate-500">窗口:</span>
+                        <span className="font-bold text-slate-800 truncate">{[prj.contactName, prj.contactEmail && `<${prj.contactEmail}>`].filter(Boolean).join(' ')}</span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-slate-500">CVE 通知門檻:</span>
                       <span className="font-bold text-amber-700">CVSS ≥ {prj.notifyMinCvss ?? 7}</span>
@@ -2707,23 +2867,23 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                         <span>套用產品 (特定版本)</span>
                       </span>
                       <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                        共 {prjProducts.length} 個套用
+                        共 {prjBindings.length} 個套用
                       </span>
                     </div>
 
-                    {prjProducts.length === 0 ? (
+                    {prjBindings.length === 0 ? (
                       <span className="text-[11px] text-slate-400">未綁定產品</span>
                     ) : (
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {prjProducts.map((p) => {
-                          const binding = (prj.productBindings || []).find((b) => b.productId === p.id);
-                          const versionTag = binding?.targetVersion || p.currentVersion;
+                        {prjBindings.map((binding) => {
+                          const versionTag = binding.targetVersion;
                           return (
                             <span
-                              key={p.id}
+                              key={`${binding.productId}::${binding.environment || ''}`}
                               className="px-2 py-1 rounded-lg bg-white border border-slate-200 font-mono text-[11px] font-bold text-slate-800 flex items-center space-x-1 shadow-2xs"
                             >
-                              <span>{p.name}</span>
+                              <span>{binding.productName}</span>
+                              {binding.environment && <span className="text-slate-400 font-semibold">[{binding.environment}]</span>}
                               {versionTag && <span className="text-blue-600 font-semibold">({versionTag})</span>}
                             </span>
                           );
@@ -2879,6 +3039,39 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     </select>
                   </div>
 
+                </div>
+              </div>
+
+              {/* Customer & Contact Block */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
+                  <input
+                    type="text"
+                    value={formCustomerName}
+                    onChange={(e) => setFormCustomerName(e.target.value)}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
+                    <input
+                      type="text"
+                      value={formContactName}
+                      onChange={(e) => setFormContactName(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
+                    <input
+                      type="email"
+                      value={formContactEmail}
+                      onChange={(e) => setFormContactEmail(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
                 </div>
               </div>
 

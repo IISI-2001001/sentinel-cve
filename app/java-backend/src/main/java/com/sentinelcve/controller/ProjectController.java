@@ -102,6 +102,9 @@ public class ProjectController {
         newProject.setDepartment(nonBlank(asString(payload.get("department")), "資訊技術部門"));
         newProject.setOwnerName(nonBlank(asString(payload.get("ownerName")), "未指定負責人"));
         newProject.setOwnerEmail(nonBlank(asString(payload.get("ownerEmail")), ""));
+        newProject.setCustomerName(nonBlank(asString(payload.get("customerName")), ""));
+        newProject.setContactName(nonBlank(asString(payload.get("contactName")), ""));
+        newProject.setContactEmail(nonBlank(asString(payload.get("contactEmail")), ""));
         newProject.setSecondaryContacts(toStringList(payload.get("secondaryContacts")));
         newProject.setProductIds(toStringList(payload.get("productIds")));
         List<String> deploymentEnvironments = toStringList(payload.get("deploymentEnvironments"));
@@ -361,14 +364,17 @@ public class ProjectController {
     }
 
     @PostMapping("/{id}/bindings/{productId}/scan")
-    public ResponseEntity<?> scanBinding(@PathVariable String id, @PathVariable String productId) {
+    public ResponseEntity<?> scanBinding(@PathVariable String id, @PathVariable String productId,
+                                         @RequestParam(required = false) String environment) {
         Project project;
         com.sentinelcve.model.ProjectProductBinding binding;
         synchronized (state.lock) {
             project = state.projects.stream().filter(item -> id.equals(item.getId())).findFirst().orElse(null);
             if (project == null) return error(HttpStatus.NOT_FOUND, "專案不存在");
             binding = (project.getProductBindings() != null ? project.getProductBindings() : List.<com.sentinelcve.model.ProjectProductBinding>of())
-                .stream().filter(b -> productId.equals(b.getProductId())).findFirst().orElse(null);
+                .stream().filter(b -> productId.equals(b.getProductId()))
+                .filter(b -> environment == null || environment.equals(b.getEnvironment() == null ? "" : b.getEnvironment()))
+                .findFirst().orElse(null);
             if (binding == null) return error(HttpStatus.NOT_FOUND, "此專案尚未套用該產品");
         }
 
@@ -386,6 +392,7 @@ public class ProjectController {
 
             LinkedHashMap<String, Object> response = new LinkedHashMap<>();
             response.put("productId", productId);
+            response.put("environment", binding.getEnvironment());
             response.put("productName", binding.getProductName());
             response.put("detectedCveCount", found.size());
             response.put("alertsTriggered", alertsTriggered);

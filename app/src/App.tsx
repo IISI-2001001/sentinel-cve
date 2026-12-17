@@ -134,6 +134,11 @@ function MainApp() {
     reloadServerData();
   }, []);
 
+  // Products can be added under 系統管理 > 產品管理; refresh when switching tabs so projects see them immediately.
+  useEffect(() => {
+    if (activeTab === 'projects') reloadServerData();
+  }, [activeTab]);
+
   const handleTriggerScan = async () => {
     setIsScanning(true);
     try {

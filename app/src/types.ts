@@ -142,6 +142,9 @@ export interface Project {
   department: string;
   ownerName: string;
   ownerEmail: string;
+  customerName?: string; // 客戶名稱
+  contactName?: string; // 客戶窗口姓名
+  contactEmail?: string; // 客戶窗口 Email
   secondaryContacts?: string[];
   productIds: string[];
   productBindings?: ProjectProductBinding[]; // 個別套用到專案之產品與特定版本
