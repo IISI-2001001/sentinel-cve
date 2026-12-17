@@ -257,7 +257,7 @@ volumes:
 ├── db/                          資料庫 Vagrant VM（Vagrantfile，PostgreSQL；未納入版控）
 ├── docker-compose.yml           Docker 部署（build context 指向 app/）
 ├── .env / .env.example          環境變數
-└── README.md, DEVELOPER_GUIDE.md, EMAIL_SMTP_GUIDE.md
+└── README.md, DEVELOPER_GUIDE.md, DEPLOYMENT.md, EMAIL_SMTP_GUIDE.md
 ```
 
 以下文件中除 `docker-compose.yml`、`.env*` 與文件本身外，其餘路徑（`src/`、`java-backend/`、`package.json` 等）皆相對於 `app/`。
@@ -458,6 +458,8 @@ curl -I http://localhost:5173/api/health
 ---
 
 ### 6. 正式區部署與初始化（Registry + `docker-compose.prod.yml`）
+
+> 不使用 Registry、直接在伺服器（例如 AWS EC2）上 build 的**方案 B** 完整步驟、備份、更新與移除舊環境，請見 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
 
 流程：在建置機把映像推到私有 Registry → 正式區 pull → 以 `scripts/prod-init.sh` 初始化。資料庫為 compose 內的 PostgreSQL 容器，**初始為乾淨空資料庫**（不含 demo 資料，資料表由後端首次啟動自動建立；`SEED_DEMO_DATA` 在正式區固定為 `false`）。
 

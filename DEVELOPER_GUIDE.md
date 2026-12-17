@@ -286,6 +286,8 @@ Rule 必須啟用，且需符合：
 
 ## 12. 開發與驗證
 
+> 正式環境部署（含 AWS EC2、HTTPS 憑證、備份與移除舊環境）請見 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
+
 ```bash
 cd app
 npm ci
