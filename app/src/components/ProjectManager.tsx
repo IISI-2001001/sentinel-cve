@@ -1415,7 +1415,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <button
                 onClick={() => {
                   onRefreshData();
-                  setBindProductId(products[0]?.id || '');
+                  setBindProductId('');
                   setBindTargetVersion('');
                   setBindEnvironment('');
                   setBindRows([]);
@@ -2195,7 +2195,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         {bindingModalOpen && (() => {
           const envs = prj.deploymentEnvironments || [];
           const availableProducts = products.filter((p) => !bindRows.some((r) => r.productId === p.id));
-          const pickerValue = availableProducts.some((p) => p.id === bindProductId) ? bindProductId : availableProducts[0]?.id || '';
+          const pickerValue = availableProducts.some((p) => p.id === bindProductId) ? bindProductId : '';
           const filledCount = bindRows.reduce((n, r) => n + envs.filter((e) => (r.versions[e] || '').trim()).length, 0);
           return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
@@ -2276,7 +2276,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       onChange={(e) => setBindProductId(e.target.value)}
                       className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 min-w-64 focus:outline-none focus:border-blue-600"
                     >
-                      {availableProducts.length === 0 && <option value="">（已全部加入）</option>}
+                      <option value="" disabled>
+                        {availableProducts.length === 0 ? '（已全部加入）' : '請選擇產品'}
+                      </option>
                       {availableProducts.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
