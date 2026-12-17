@@ -500,8 +500,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [bindEnvironment, setBindEnvironment] = useState<string>('');
   const [bindCustomNotes, setBindCustomNotes] = useState('');
   const [isEditingBinding, setIsEditingBinding] = useState(false);
-  // Batch add: target version per deployment environment (blank = skip that environment)
-  const [bindEnvVersions, setBindEnvVersions] = useState<Record<string, string>>({});
+  // Batch add matrix: one row per product, target version per deployment environment (blank = skip)
+  type BindRow = { productId: string; notes: string; versions: Record<string, string> };
+  const [bindRows, setBindRows] = useState<BindRow[]>([]);
   const [newProjectEnvName, setNewProjectEnvName] = useState('');
 
   // Email Config Form State
@@ -669,21 +670,28 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     }
   };
 
-  // Add / Update Product Version Binding in Level 2 Detail Page
+  // Add rows to the batch matrix, prefilled with the project's existing bindings for that product.
+  const addBindRow = (productId: string) => {
+    if (!productId || bindRows.some((r) => r.productId === productId)) return;
+    const existing = (activeProjectDetail?.productBindings || []).filter((b) => b.productId === productId);
+    const versions: Record<string, string> = {};
+    existing.forEach((b) => {
+      if (b.environment) versions[b.environment] = b.targetVersion || '';
+    });
+    setBindRows([...bindRows, { productId, notes: existing[0]?.customNotes || '', versions }]);
+  };
+
+  // Add / Update Product Version Bindings in Level 2 Detail Page (batch matrix when adding, single when editing)
   const handleAddProductBinding = async () => {
     if (!activeProjectDetail) return;
-    if (!bindProductId) {
-      alert('請選擇要套用的產品！');
-      return;
-    }
 
-    // Editing targets one (product, environment); adding can target several environments at once.
-    const targets: { environment: string; version: string }[] = isEditingBinding
-      ? [{ environment: bindEnvironment, version: bindTargetVersion.trim() }]
-      : Object.entries(bindEnvVersions)
-          .map(([environment, version]) => ({ environment, version: version.trim() }))
-          .filter((t) => t.version);
+    type Entry = { productId: string; environment: string; version: string; notes: string };
+    let entries: Entry[];
     if (isEditingBinding) {
+      if (!bindProductId) {
+        alert('請選擇要套用的產品！');
+        return;
+      }
       if (!bindTargetVersion.trim()) {
         alert('請輸入此專案特定套用版本號！');
         return;
@@ -692,27 +700,35 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         alert('請選擇部署環境！');
         return;
       }
-    } else if (targets.length === 0) {
-      alert('請至少在一個部署環境填入版本號！');
-      return;
+      entries = [{ productId: bindProductId, environment: bindEnvironment, version: bindTargetVersion.trim(), notes: bindCustomNotes }];
+    } else {
+      entries = bindRows.flatMap((row) =>
+        Object.entries(row.versions)
+          .map(([environment, version]) => ({ productId: row.productId, environment, version: version.trim(), notes: row.notes }))
+          .filter((e) => e.version)
+      );
+      if (entries.length === 0) {
+        alert('請至少在一個格子填入版本號！');
+        return;
+      }
     }
 
-    const prodObj = products.find((p) => p.id === bindProductId);
-    if (!prodObj) return;
-
     const existingBindings = activeProjectDetail.productBindings || [];
-    const newBindings: ProjectProductBinding[] = targets.map(({ environment, version }) => {
+    const newBindings: ProjectProductBinding[] = [];
+    for (const entry of entries) {
+      const prodObj = products.find((p) => p.id === entry.productId);
+      if (!prodObj) continue;
       const existingBinding = existingBindings.find(
-        (b) => b.productId === prodObj.id && (b.environment || '') === environment
+        (b) => b.productId === entry.productId && (b.environment || '') === entry.environment
       );
-      return {
+      newBindings.push({
         productId: prodObj.id,
         productName: prodObj.name,
         vendor: prodObj.vendor,
         cpeKeyword: prodObj.cpeKeyword,
-        targetVersion: version,
-        environment,
-        customNotes: bindCustomNotes,
+        targetVersion: entry.version,
+        environment: entry.environment,
+        customNotes: entry.notes,
         boundAt: existingBinding?.boundAt || new Date().toISOString(),
         productCpe: prodObj.cpe,
         autoScanEnabled: existingBinding?.autoScanEnabled ?? true,
@@ -720,13 +736,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         lastScannedAt: existingBinding?.lastScannedAt,
         detectedCveCount: existingBinding?.detectedCveCount ?? 0,
         activeAlertCount: existingBinding?.activeAlertCount ?? 0,
-      };
-    });
+      });
+    }
+    if (newBindings.length === 0) return;
 
-    const updatedProductIds = Array.from(new Set([...activeProjectDetail.productIds, prodObj.id]));
+    const updatedProductIds = Array.from(
+      new Set([...activeProjectDetail.productIds, ...newBindings.map((b) => b.productId)])
+    );
     const updatedBindings = [
       ...existingBindings.filter(
-        (b) => !targets.some((t) => b.productId === prodObj.id && (b.environment || '') === t.environment)
+        (b) => !newBindings.some((n) => n.productId === b.productId && (n.environment || '') === (b.environment || ''))
       ),
       ...newBindings,
     ];
@@ -747,7 +766,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         setBindingModalOpen(false);
         setBindProductId('');
         setBindTargetVersion('');
-        setBindEnvVersions({});
+        setBindRows([]);
         setBindCustomNotes('');
         onRefreshData();
       }
@@ -756,7 +775,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       alert('新增套用產品失敗');
     }
   };
-
   const handleRemoveProductBinding = async (productId: string, environment: string) => {
     if (!activeProjectDetail) return;
     if (!confirm('確定要自此專案解除該產品及版本的套用設定嗎？')) return;
@@ -1400,7 +1418,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   setBindProductId(products[0]?.id || '');
                   setBindTargetVersion('');
                   setBindEnvironment('');
-                  setBindEnvVersions({});
+                  setBindRows([]);
                   setIsEditingBinding(false);
                   setBindingModalOpen(true);
                 }}
@@ -2174,9 +2192,14 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         )}
 
         {/* Product Binding Modal */}
-        {bindingModalOpen && (
+        {bindingModalOpen && (() => {
+          const envs = prj.deploymentEnvironments || [];
+          const availableProducts = products.filter((p) => !bindRows.some((r) => r.productId === p.id));
+          const pickerValue = availableProducts.some((p) => p.id === bindProductId) ? bindProductId : availableProducts[0]?.id || '';
+          const filledCount = bindRows.reduce((n, r) => n + envs.filter((e) => (r.versions[e] || '').trim()).length, 0);
+          return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4 border border-slate-200">
+            <div className={`bg-white rounded-2xl w-full p-6 shadow-xl space-y-4 border border-slate-200 max-h-[90vh] overflow-y-auto ${isEditingBinding ? 'max-w-md' : 'max-w-4xl'}`}>
               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                 <h3 className="text-base font-extrabold text-slate-900 flex items-center space-x-2">
                   <Layers className="w-5 h-5 text-blue-600" />
@@ -2187,32 +2210,24 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 </button>
               </div>
 
-              <div className="space-y-4 text-xs">
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">選擇監控產品</label>
-                  <select
-                    value={bindProductId}
-                    disabled={isEditingBinding}
-                    onChange={(e) => {
-                      setBindProductId(e.target.value);
-                    }}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                  >
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  {isEditingBinding && (
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      產品於新增套用時決定，如需變更請解除套用後重新新增。
-                    </p>
-                  )}
-                </div>
+              {isEditingBinding ? (
+                <div className="space-y-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">監控產品</label>
+                    <select
+                      value={bindProductId}
+                      disabled
+                      className="w-full bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-400 cursor-not-allowed"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-400 mt-1">產品於新增套用時決定，如需變更請解除套用後重新新增。</p>
+                  </div>
 
-                {isEditingBinding ? (
-                  <>
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
                       此專案特定套用版本號 (Target Version) <span className="text-rose-500">*</span>
@@ -2224,99 +2239,170 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       onChange={(e) => setBindTargetVersion(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      獨立設定此專案在生產/測試環境所實施之明確套件版號，此欄位為必填。
-                    </p>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-800 mb-1">
-                      部署環境 (Environment) <span className="text-rose-500">*</span>
-                    </label>
+                    <label className="block font-bold text-slate-800 mb-1">部署環境 (Environment)</label>
                     <select
-                      required
-                      disabled={isEditingBinding}
+                      disabled
                       value={bindEnvironment}
-                      onChange={(e: any) => setBindEnvironment(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                      className="w-full bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-400 cursor-not-allowed"
                     >
-                      {!bindEnvironment && <option value="">請選擇部署環境</option>}
                       {environmentOptions.map((env) => (
                         <option key={env} value={env}>
                           {env}
                         </option>
                       ))}
                     </select>
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      {isEditingBinding
-                        ? '部署環境於新增套用時決定，如需變更請解除套用後重新新增。'
-                        : '可於上方「部署環境設定」頁籤新增自訂部署環境。'}
-                    </p>
+                    <p className="text-[10px] text-slate-400 mt-1">部署環境於新增套用時決定，如需變更請解除套用後重新新增。</p>
                   </div>
-                  </>
-                ) : (
+
                   <div>
-                    <label className="block font-bold text-slate-800 mb-1">
-                      各部署環境之套用版本號 <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
-                      {(activeProjectDetail?.deploymentEnvironments || []).length === 0 && (
-                        <p className="p-3 text-[11px] text-slate-400">尚未設定部署環境，請先至「部署環境設定」頁籤新增。</p>
-                      )}
-                      {(activeProjectDetail?.deploymentEnvironments || []).map((env) => {
-                        const exists = (activeProjectDetail?.productBindings || []).some(
-                          (b) => b.productId === bindProductId && (b.environment || '') === env
-                        );
-                        return (
-                          <div key={env} className="flex items-center gap-3 px-3 py-2 bg-white">
-                            <span className="w-16 shrink-0 font-bold text-slate-800">{env}</span>
-                            <input
-                              type="text"
-                              value={bindEnvVersions[env] || ''}
-                              onChange={(e) => setBindEnvVersions({ ...bindEnvVersions, [env]: e.target.value })}
-                              placeholder="留空表示不套用"
-                              className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600"
-                            />
-                            {exists && <span className="text-[10px] text-amber-600 shrink-0">已存在，將更新</span>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      可一次替多個環境填入版本號；留空的環境不會建立。
-                    </p>
+                    <label className="block font-bold text-slate-800 mb-1">自訂備註 / 資產註記</label>
+                    <input
+                      type="text"
+                      value={bindCustomNotes}
+                      onChange={(e) => setBindCustomNotes(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
+                    />
                   </div>
-                )}
-
-                <div>
-                  <label className="block font-bold text-slate-800 mb-1">自訂備註 / 資產註記</label>
-                  <input
-                    type="text"
-                    value={bindCustomNotes}
-                    onChange={(e) => setBindCustomNotes(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-600"
-                  />
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="font-bold text-slate-800">加入產品</label>
+                    <select
+                      value={pickerValue}
+                      onChange={(e) => setBindProductId(e.target.value)}
+                      className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 min-w-64 focus:outline-none focus:border-blue-600"
+                    >
+                      {availableProducts.length === 0 && <option value="">（已全部加入）</option>}
+                      {availableProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!pickerValue}
+                      onClick={() => addBindRow(pickerValue)}
+                      className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-bold flex items-center space-x-1"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>加入</span>
+                    </button>
+                  </div>
 
-              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-200">
-                <button
-                  onClick={() => setBindingModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs"
-                >
-                  取消
-                </button>
-                <button
-                  onClick={handleAddProductBinding}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm"
-                >
-                  確認套用到專案
-                </button>
+                  {envs.length === 0 ? (
+                    <p className="p-3 text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                      尚未設定部署環境，請先至「部署環境設定」頁籤新增。
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 font-extrabold border-b border-slate-200 text-slate-700">
+                          <tr>
+                            <th className="px-3 py-2 text-left w-48">產品</th>
+                            {envs.map((env) => (
+                              <th key={env} className="px-3 py-2 text-left">{env}</th>
+                            ))}
+                            <th className="px-3 py-2 text-left w-48">備註</th>
+                            <th className="px-3 py-2 w-10"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {bindRows.length === 0 && (
+                            <tr>
+                              <td colSpan={envs.length + 3} className="px-3 py-6 text-center text-slate-400">
+                                尚未加入產品，請先於上方選擇
+                              </td>
+                            </tr>
+                          )}
+                          {bindRows.map((row, idx) => {
+                            const prod = products.find((p) => p.id === row.productId);
+                            return (
+                              <tr key={row.productId} className="align-top">
+                                <td className="px-3 py-2 font-extrabold text-slate-900">{prod?.name || row.productId}</td>
+                                {envs.map((env) => {
+                                  const exists = (prj.productBindings || []).some(
+                                    (b) => b.productId === row.productId && (b.environment || '') === env
+                                  );
+                                  return (
+                                    <td key={env} className="px-2 py-2">
+                                      <input
+                                        type="text"
+                                        value={row.versions[env] || ''}
+                                        placeholder="—"
+                                        onChange={(e) =>
+                                          setBindRows(
+                                            bindRows.map((r, i) =>
+                                              i === idx ? { ...r, versions: { ...r.versions, [env]: e.target.value } } : r
+                                            )
+                                          )
+                                        }
+                                        className="w-24 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-600"
+                                      />
+                                      {exists && <div className="text-[10px] text-amber-600 mt-0.5">已存在，將更新</div>}
+                                    </td>
+                                  );
+                                })}
+                                <td className="px-2 py-2">
+                                  <input
+                                    type="text"
+                                    value={row.notes}
+                                    onChange={(e) =>
+                                      setBindRows(bindRows.map((r, i) => (i === idx ? { ...r, notes: e.target.value } : r)))
+                                    }
+                                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-slate-900 focus:outline-none focus:border-blue-600"
+                                  />
+                                </td>
+                                <td className="px-2 py-2 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => setBindRows(bindRows.filter((_, i) => i !== idx))}
+                                    className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                    title="移除此列"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-400">
+                    各格填入該環境的套用版本號；留空表示不套用到該環境。「已存在，將更新」代表該產品在該環境已有設定，送出後會覆蓋版本。
+                  </p>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                <span className="text-xs text-slate-500">
+                  {isEditingBinding ? '' : `${bindRows.length} 個產品，共 ${filledCount} 筆套用設定將被建立/更新`}
+                </span>
+                <div className="flex space-x-2">
+                  <button
+                    onClick={() => setBindingModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={handleAddProductBinding}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm"
+                  >
+                    確認套用到專案
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        )}
-
+          );
+        })()}
         {/* Work Order Detail Modal */}
         {selectedTicket && (
           <TicketDetailModal
