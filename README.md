@@ -62,7 +62,7 @@ SentinelCVE 採用 **Full-Stack (Java 21/Spring Boot 3 + React/Vite)** 架構。
                        │          Client Browser (User Interface)        │
                        └────────────────────────┬────────────────────────┘
                                                 │
-                                      HTTPS (Port 443, Frontend；80 轉址)
+                                      HTTP (Port 80, Frontend；正式環境前方為 AWS ALB 提供 HTTPS)
                                                 │
                        ┌────────────────────────▼────────────────────────┐
                        │   Frontend Container (Nginx + Vite dist/)        │
@@ -135,11 +135,11 @@ SentinelCVE 採用 **Full-Stack (Java 21/Spring Boot 3 + React/Vite)** 架構。
 # NVD API Key (選填：用於提升呼叫 NIST NVD REST API 的速率上限，未設定則以匿名方式呼叫)
 NVD_API_KEY="your_nvd_api_key_here"
 
-# 服務執行埠號 (後端容器內部埠號，預設為 5173；前端容器對外為 80/443，詳見 §6-5)
+# 服務執行埠號 (後端容器內部埠號，預設為 5173；前端容器對外為 80，HTTPS 由 AWS ALB 提供，詳見 §6-5)
 PORT=5173
 
 # 應用程式對外網址 (前端容器的對外網址)
-APP_URL="https://localhost"
+APP_URL="https://cve.iisi-dapd.com"
 
 # PostgreSQL 連線字串 (應用程式狀態資料庫：產品、CVE、工單、專案、日誌等)
 # 使用 docker-compose 時會自動組裝好，僅在連接外部/既有 PostgreSQL 時才需覆寫。
@@ -165,7 +165,7 @@ POSTGRES_DB="sentinel_cve"
 
 **前端** (`Dockerfile.frontend`，雙階段建構)：
 1. **Stage 1 (`build`)**：使用 `node:20-alpine` 安裝依賴並執行 `npm run build`，產出 Vite 靜態檔案 (`dist/`)。
-2. **Stage 2 (`nginx`)**：使用 `nginx:alpine`，複製 `dist/` 到 `/usr/share/nginx/html`，並套用 `nginx.frontend.conf`（80 轉址到 443、HTTPS 終止、SPA fallback + `/api/` reverse proxy 到後端容器；以 envsubst 樣板載入，憑證由 `./certs` 掛載），`EXPOSE 8080 8443`。
+2. **Stage 2 (`nginx`)**：使用 `nginx:alpine`，複製 `dist/` 到 `/usr/share/nginx/html`，並套用 `nginx.frontend.conf`（HTTP 8080、`/health` 健康檢查、SPA fallback + `/api/` reverse proxy 到後端容器；HTTPS 由 AWS ALB 終止），`EXPOSE 8080`。
 
 ### Docker Compose 服務配置
 
@@ -203,7 +203,7 @@ services:
     environment:
       - PORT=5173
       - NVD_API_KEY=${NVD_API_KEY:-}
-      - APP_URL=${APP_URL:-https://localhost}
+      - APP_URL=${APP_URL:-http://localhost}
       - DATABASE_URL=postgres://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel}@postgres:5432/${POSTGRES_DB:-sentinel_cve}
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5173/api/health"]
@@ -222,13 +222,8 @@ services:
         condition: service_healthy
     ports:
       - "80:8080"
-      - "443:8443"
-    environment:
-      - PUBLIC_HTTPS_PORT=443
-    volumes:
-      - ./certs:/etc/nginx/certs:ro
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--no-check-certificate", "https://127.0.0.1:8443/"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -362,14 +357,11 @@ mvn spring-boot:run
 cp .env.example .env
 # 請編輯 .env 填入 NVD_API_KEY（選填，可提升 NVD API 呼叫速率上限）
 
-# 2. 產生 HTTPS 自簽憑證到 ./certs（前端容器需要，缺少會啟動失敗；詳見 §6-5）
-scripts/gen-selfsigned.sh <伺服器IP或網域>
-
-# 3. 啟動建置並背景執行容器
+# 2. 啟動建置並背景執行容器
 docker-compose up -d --build
 ```
 
-訪問 `https://localhost`（自簽憑證瀏覽器會警告，選擇繼續即可；`http://` 會自動轉址到 https）即可登入使用（前端容器會自動把 `/api/*` 請求 proxy 到後端容器，無需額外設定）。
+訪問 `http://localhost`（本機直接測試）即可登入使用；正式環境由 AWS ALB 提供 HTTPS，詳見 §6-5 與 [`DEPLOYMENT.md`](DEPLOYMENT.md)。前端容器會自動把 `/api/*` 請求 proxy 到後端容器，無需額外設定。
 
 ---
 
@@ -404,9 +396,7 @@ docker build -f app/Dockerfile.frontend -t sentinel-cve-frontend:latest ./app
 docker run -d \
   --name sentinel-cve-frontend \
   --network sentinel-net \
-  -p 80:8080 -p 443:8443 \
-  -e PUBLIC_HTTPS_PORT=443 \
-  -v "$(pwd)/certs:/etc/nginx/certs:ro" \
+  -p 80:8080 \
   --restart always \
   sentinel-cve-frontend:latest
 ```
@@ -447,9 +437,11 @@ docker inspect --format='{{json .State.Health}}' sentinel-cve-frontend
 **手動測試健康檢查 Endpoint**：
 ```bash
 # 前端頁面
-curl -kI https://localhost/
+curl -I http://localhost/
+# ALB 健康檢查用（固定 200）
+curl -I http://localhost/health
 # 經由前端 nginx proxy 打到後端
-curl -kI https://localhost/api/health
+curl -I http://localhost/api/health
 # 直接打後端容器
 curl -I http://localhost:5173/api/health
 ```
@@ -465,12 +457,11 @@ curl -I http://localhost:5173/api/health
 
 | 檔案 | 用途 |
 | --- | --- |
-| `docker-compose.prod.yml` | 正式區用，只使用 `image:`（不 build）；PostgreSQL 與後端**不對外開放埠**，僅前端對外（`HTTP_PORT` 預設 80 轉址、`HTTPS_PORT` 預設 443，需 `./certs` 憑證）；`POSTGRES_PASSWORD`、`REGISTRY`、`APP_URL` 必填 |
+| `docker-compose.prod.yml` | 正式區用，只使用 `image:`（不 build）；PostgreSQL 與後端**不對外開放埠**，僅前端對外（`HTTP_PORT` 預設 80；HTTPS 由 AWS ALB 終止）；`POSTGRES_PASSWORD`、`REGISTRY`、`APP_URL` 必填 |
 | `.env.production.example` | 正式區環境變數範本，複製為 `.env.production`（已被 `.gitignore` 排除，勿提交） |
 | `scripts/build-push.ps1` | 建置前端/後端映像並推送到 Registry（Windows PowerShell） |
 | `scripts/prod-init.sh` | 正式區初始化：檢查必填項與弱密碼 → pull → `up -d` → 等待健康檢查通過 |
 | `scripts/prod-backup.sh` | 以 `pg_dump` 備份資料庫為帶時間戳的 `.sql.gz` |
-| `scripts/gen-selfsigned.sh` | 產生前端 HTTPS 用的自簽憑證到 `./certs` |
 
 **1. 建置並推送映像（建置機，需 Docker）**
 ```powershell
@@ -494,14 +485,12 @@ scripts/prod-backup.sh ./backups                                   # 備份
 gunzip -c backups/<檔名>.sql.gz | docker exec -i sentinel-cve-db psql -U sentinel -d sentinel_cve   # 還原到空庫
 ```
 
-**5. HTTPS（前端 Nginx 內建，自簽憑證）**：前端容器對外提供 **443（HTTPS）**，80 自動 301 轉址到 443（`HTTP_PORT` / `HTTPS_PORT` 可調整，轉址會自動帶上 `HTTPS_PORT`）。憑證以唯讀 volume 從 `./certs/server.crt`、`./certs/server.key` 掛載（`certs/` 已被 `.gitignore` 排除）；**憑證不存在時前端會啟動失敗**，`prod-init.sh` 也會先檢查。
-```bash
-scripts/gen-selfsigned.sh <伺服器IP或網域> [其他IP/網域 ...]   # 產生 365 天自簽憑證到 ./certs（DAYS、FORCE=1 可調）
-```
-- 自簽憑證瀏覽器會顯示「不安全」警告，需手動信任或略過；要免警告請改用內部 CA / 公開憑證，直接把 `server.crt`（含中繼憑證鏈）與 `server.key` 覆蓋到 `./certs/` 後 `docker compose restart frontend`。
-- 防火牆 / 雲端安全群組需開放 **80 與 443**。
-- `APP_URL` 請設為 `https://<網址>`（非 443 時加上埠號）。
-- 方案 B（伺服器上 build，使用 `docker-compose.yml`）同樣適用：先跑 `scripts/gen-selfsigned.sh`，再 `docker compose up -d --build`。若 80/443 已被占用，可用 `HTTP_PORT`、`HTTPS_PORT` 環境變數改埠。
+**5. HTTPS（由 AWS ALB 終止，Nginx 不處理 SSL）**：HTTPS 憑證設定在 AWS ALB 並由 ACM 管理，**不需要下載憑證或私鑰，也不需要在 Nginx 設定 SSL**。前端 Nginx 只提供 HTTP（容器內 8080，對外 `HTTP_PORT`，預設 80），ALB 的 Target Group 轉發到主機 80；對外網址例如 `https://cve.iisi-dapd.com`。
+- ALB 健康檢查路徑設為 `/health`（Nginx 固定回傳 HTTP 200，不轉址）。
+- `APP_URL` 設為對外的 https 網址（例如 `https://cve.iisi-dapd.com`）；Nginx 會把 ALB 帶來的 `X-Forwarded-Proto` 轉給後端。
+- 主機安全群組：80 只開放給 ALB 的安全群組；ALB 開放 443。
+- 部署前先停掉主機上原本占用 80 埠的 Nginx 測試容器，避免埠衝突（`docker ps` 查看）。
+- 若曾使用本專案舊版「Nginx 內建 HTTPS / 自簽憑證」（commit `0b28a2d`），現已移除，不再需要 `./certs` 與 `gen-selfsigned.sh`。
 
 > 後端映像以非 root 使用者（`sentinel`）執行。此流程已在 dev VM（內建 Docker）實測：建置兩個映像、以 prod compose 啟動，確認資料庫為空並自動建表、`/api/health` 與前端回 200、備份指令可用。
 

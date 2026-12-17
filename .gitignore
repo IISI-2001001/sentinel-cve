@@ -21,4 +21,3 @@ stop-local.bat
 stop-local.ps1
 backend.pid
 frontend.pid
-certs/

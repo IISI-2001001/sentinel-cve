@@ -74,7 +74,7 @@ Spring Boot app（`java-backend/` / `sentinel-cve-server.jar`）
 | `java-backend/src/main/java/com/sentinelcve/config/DbConfigFileStore.java` / `db/DatabaseUrlUtil.java` | 讀寫本機 `config/db.properties` 覆寫檔，並負責 `postgres://user:pass@host:port/db` URL 的拆解/組裝。 |
 | `java-backend/src/main/java/com/sentinelcve/provider/ProductProviderService.java` | 官方版本與 CVE 相關 provider；負責 HTTP timeout、版本解析、穩定版篩選、NVD/OSV 映射，以及 NVD CPE 查詢（供 CPE 對照快取使用）。 |
 | `docker-compose.prod.yml` / `.env.production.example` / `scripts/*` | 正式區部署：只使用 Registry 映像（`REGISTRY`、`IMAGE_TAG`），PostgreSQL 與後端不對外開放埠、`POSTGRES_PASSWORD` 必填；`scripts/build-push.ps1` 建置推送映像，`scripts/prod-init.sh` 初始化（空庫自動建表），`scripts/prod-backup.sh` 備份。詳見 README §6。 |
-| `docker-compose.yml` | 啟動 PostgreSQL、後端(Spring Boot)、前端(Nginx) 三個服務；後端由 `java-backend/Dockerfile` 建置，對外映射 `5173:5173`；前端由 `Dockerfile.frontend` 建置，對外映射 `80→8080`（轉址）與 `443→8443`（HTTPS，憑證由 `./certs` 掛載，用 `scripts/gen-selfsigned.sh` 產生）並透過 `nginx.frontend.conf` 把 `/api/*` proxy 到後端；皆設定 healthcheck。 |
+| `docker-compose.yml` | 啟動 PostgreSQL、後端(Spring Boot)、前端(Nginx) 三個服務；後端由 `java-backend/Dockerfile` 建置，對外映射 `5173:5173`；前端由 `Dockerfile.frontend` 建置，對外映射 `80→8080`（HTTP，提供 `/health`；HTTPS 由 AWS ALB 終止）並透過 `nginx.frontend.conf` 把 `/api/*` proxy 到後端；皆設定 healthcheck。 |
 | `.dockerignore` | 排除 dependencies、dist、Git、`.env` 與本機器雜項。 |
 | `package.json` | 前端專用 scripts 與 npm dependencies；`dev` 為 `vite`、`build` 為 `vite build`、`lint` 為 `tsc --noEmit`。 |
 | `README.md` | 專案基礎啟動說明；實作細節以本文件為準。 |
@@ -286,7 +286,7 @@ Rule 必須啟用，且需符合：
 
 ## 12. 開發與驗證
 
-> 正式環境部署（含 AWS EC2、HTTPS 憑證、備份與移除舊環境）請見 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
+> 正式環境部署（含 AWS EC2、ALB 的 HTTPS、備份與移除舊環境）請見 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
 
 ```bash
 cd app

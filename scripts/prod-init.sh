@@ -18,16 +18,14 @@ case "$POSTGRES_PASSWORD" in
   CHANGE_ME*|sentinel) echo "POSTGRES_PASSWORD must be changed from the example/default value"; exit 1;;
 esac
 
-[ -f ./certs/server.crt ] && [ -f ./certs/server.key ] || { echo "Missing ./certs/server.crt|key (run scripts/gen-selfsigned.sh <host-or-ip>)"; exit 1; }
-
 [ "${SKIP_PULL:-0}" = "1" ] || "${COMPOSE[@]}" pull
 "${COMPOSE[@]}" up -d
 
-PORT="${HTTPS_PORT:-443}"
+PORT="${HTTP_PORT:-80}"
 echo "Waiting for the stack to become healthy ..."
 for _ in $(seq 1 60); do
-  if curl -kfsS "https://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-    echo "OK: ${APP_URL} (local https://127.0.0.1:${PORT}) is up with an empty, initialised database."
+  if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+    echo "OK: ${APP_URL} (local http://127.0.0.1:${PORT}) is up with an empty, initialised database."
     exit 0
   fi
   sleep 5

@@ -9,7 +9,12 @@
 | **方案 B：在伺服器上 build**（本文件重點） | 伺服器直接 `git clone` 後 build，不需要 Registry | `docker-compose.yml` |
 | Registry 流程 | 在建置機 build 並推到私有 Registry，正式區只 pull | `docker-compose.prod.yml`（詳見 [README.md](README.md) §6） |
 
-> 前端由 Nginx 對外提供 **HTTPS（443）**，80 會自動轉址到 443；PostgreSQL 與後端預設只在 Docker 內部網路使用。
+> 對外 HTTPS 由 **AWS ALB（憑證由 ACM 管理）** 提供，網址為 `https://cve.iisi-dapd.com`；主機上的 Nginx 只提供 **HTTP 80**，**不需要下載憑證或私鑰，也不需要在 Nginx 設定 SSL**。PostgreSQL 與後端預設只在 Docker 內部網路使用。
+
+```
+使用者 ──HTTPS 443──▶ AWS ALB（ACM 憑證）──HTTP 80──▶ EC2：Nginx 容器 ──▶ 後端容器 ──▶ PostgreSQL 容器
+                         健康檢查：GET /health → 200
+```
 
 ---
 
@@ -19,16 +24,20 @@
 
 - 規格：`t3.medium`（2 核 / 4GB RAM），EBS 20GB 以上，**Ubuntu 22.04 / 24.04 LTS**（亦可用 Amazon Linux 2023，安裝指令見 §1.2）。
   - 在伺服器上 build 前後端很吃記憶體，**至少 4GB**；若只有 2GB，請先加 swap。
-- 綁定 **Elastic IP**，否則 EC2 重啟後公開 IP 會改變，憑證與網址會失效。
+- 若 EC2 前方有 ALB，ALB 以私有 IP 轉發，EC2 不一定需要 Elastic IP；若要直接用公開 IP 管理（SSH），建議仍綁 **Elastic IP**，避免重啟後 IP 改變。
 - 安全群組（Security Group）：
 
 | 埠 | 來源 | 用途 |
 | --- | --- | --- |
 | 22 | 只限你的 IP | SSH |
-| 80 | 0.0.0.0/0 | HTTP（自動轉址到 HTTPS） |
-| 443 | 0.0.0.0/0 | HTTPS |
+| 80 | **ALB 的安全群組** | ALB 轉發的 HTTP（不要對 0.0.0.0/0 開放） |
 
-**不要開放 5432（資料庫）與 5173（後端）。**
+ALB 本身的安全群組開放 443（HTTPS）。**不要開放 5432（資料庫）與 5173（後端）。**
+
+ALB Target Group 設定：
+- 協定 / 埠：HTTP / 80，目標為這台 EC2。
+- 健康檢查：HTTP，路徑 `/health`，成功碼 `200`。
+- 80 埠要確定沒被其他程序占用（見 §1.7 的「停止舊的 Nginx 測試容器」）。
 
 ### 1.2 安裝 Docker 並設為開機啟動
 
@@ -40,6 +49,9 @@ EC2 的 Ubuntu 預設使用者是 `ubuntu`，登入方式：`ssh -i <key.pem> ub
 # 1. 更新套件並安裝前置工具
 sudo apt-get update
 sudo apt-get install -y ca-certificates curl git openssl
+
+# 1-1. 若曾安裝過 Ubuntu 內建的 Docker 套件，先移除，避免和官方套件衝突（沒裝過會顯示找不到，可忽略）
+sudo apt-get remove -y docker.io docker-compose docker-compose-v2 podman-docker containerd runc
 
 # 2. 加入 Docker 官方 apt 來源
 sudo install -m 0755 -d /etc/apt/keyrings
@@ -66,8 +78,21 @@ systemctl is-enabled docker     # 應顯示 enabled
 ```
 
 Ubuntu 注意事項：
-- **不要**使用 Ubuntu 內建的 `docker.io` 套件，版本較舊且可能沒有 `docker compose`（v2）；請用上面的 Docker 官方來源。
-- Ubuntu 預設防火牆 `ufw` 通常是停用的，網路存取以 EC2 安全群組為準；若你有啟用 `ufw`，請放行 `22`、`80`、`443`：`sudo ufw allow 22,80,443/tcp`。
+- **不要**使用 Ubuntu 內建的 `docker.io` 與 `docker-compose-v2` 套件，版本較舊且與 Docker 官方套件混裝會衝突；請用上面的 Docker 官方來源。
+- **已混裝時的錯誤與處理：** 安裝 `docker-compose-plugin` 時若出現
+  `trying to overwrite '/usr/libexec/docker/cli-plugins/docker-compose', which is also in package docker-compose-v2`，
+  代表先前裝過 Ubuntu 版的 `docker-compose-v2`，兩個套件要寫入同一個檔案。處理方式：
+  ```bash
+  sudo apt-get remove -y docker-compose-v2
+  sudo apt-get purge -y docker.io containerd      # 清掉殘留設定（找不到可忽略）
+  sudo dpkg --configure -a                         # 完成卡住（iU 狀態）的套件設定
+  sudo apt-get install -f -y
+  sudo apt-get install -y docker-compose-plugin
+  sudo systemctl enable --now docker
+  dpkg -l | grep -vE '^ii' | tail -n +6            # 應無輸出
+  ```
+  排查來源可用：`grep -i docker /var/log/apt/history.log*` 與 `apt-mark showmanual | grep -Ei 'docker|compose'`。
+- Ubuntu 預設防火牆 `ufw` 通常是停用的，網路存取以 EC2 安全群組為準；若你有啟用 `ufw`，請放行 `22` 與 `80`：`sudo ufw allow 22,80/tcp`。
 - 後續步驟的路徑與指令在 Ubuntu 上完全相同；`scripts/*.sh` 若沒有執行權限，用 `bash scripts/xxx.sh` 執行。
 - 用 `sudo` 執行 `docker compose` 時，請確認仍在專案目錄；一般情況下加入 docker 群組後不需要 `sudo`。
 
@@ -98,11 +123,16 @@ docker compose version
 
 ### 1.3 取得程式碼
 
+建議放在 `/opt/sentinel-cve`。`/opt` 屬於 root，**不需要切換成 root**：用 `sudo` 建立資料夾並把擁有者改成目前帳號（Ubuntu 預設為 `ubuntu`），之後所有操作都用同一個帳號、不加 `sudo`。
 ```bash
-git clone https://github.com/IISI-2001001/sentinel-cve.git
-cd sentinel-cve
+sudo mkdir -p /opt/sentinel-cve
+sudo chown $USER:$USER /opt/sentinel-cve
+git clone https://github.com/IISI-2001001/sentinel-cve.git /opt/sentinel-cve
+cd /opt/sentinel-cve
 ```
-若出現「目的地路徑已存在」，改用 `cd sentinel-cve && git pull`，或換一個資料夾名稱。
+- 不要用 root 或 `sudo` 執行 `git clone`、`docker compose`，否則 `.env` 等檔案會變成 root 擁有，之後 `git pull` 或編輯會出現 permission denied。若已發生，修復方式：`sudo chown -R $USER:$USER /opt/sentinel-cve`。
+- 若出現「目的地路徑已存在且非空」，改用 `cd /opt/sentinel-cve && git pull`，或先清空該資料夾。
+- 要不用 `sudo` 執行 `docker compose`，帳號必須在 `docker` 群組（見 §1.2）。
 
 ### 1.4 設定環境變數
 
@@ -115,18 +145,13 @@ nano .env
 | 變數 | 說明 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | 資料庫強密碼。`docker-compose.yml` 沒有「必填」保護，不改就會使用預設 `sentinel` |
-| `APP_URL` | `https://<Elastic IP 或網域>`（若 `HTTPS_PORT` 不是 443，請加上埠號） |
+| `APP_URL` | `https://cve.iisi-dapd.com`（ALB 對外的 HTTPS 網址） |
 | `NVD_API_KEY` | 選填，可提高 NVD API 速率上限 |
-| `HTTP_PORT` / `HTTPS_PORT` | 選填，預設 80 / 443；埠被占用時才需要改 |
+| `HTTP_PORT` | 選填，預設 80；ALB Target Group 轉發到這個埠，改了就要同步調整 Target Group |
 
-### 1.5 產生 HTTPS 憑證
+### 1.5 不需要憑證
 
-```bash
-scripts/gen-selfsigned.sh <Elastic IP 或網域> [其他 IP/網域 ...]
-```
-- 會在 `./certs/` 產生 `server.crt` 與 `server.key`（有效 365 天，已被 `.gitignore` 排除）。
-- 腳本沒有執行權限時，改用 `bash scripts/gen-selfsigned.sh ...`。
-- **憑證不存在時前端容器會啟動失敗。**
+HTTPS 憑證已設定在 AWS ALB 並由 ACM 管理，**不需要產生或下載憑證、私鑰，也不需要在 Nginx 設定 SSL**。（舊版曾有的 `scripts/gen-selfsigned.sh` 與 `./certs` 已移除。）
 
 ### 1.6 關閉 5432 與 5173 對外（重要）
 
@@ -142,6 +167,13 @@ services:
 
 ### 1.7 啟動
 
+先停止主機上原本占用 80 埠的 Nginx 測試容器，避免埠衝突：
+```bash
+docker ps                     # 找出占用 80 的容器
+docker stop <容器名稱>        # 停止舊的 Nginx 測試容器（需要保留的話不要 rm）
+sudo ss -ltnp | grep ':80 '   # 確認 80 已空出（沒有輸出即可）
+```
+
 ```bash
 docker compose up -d --build
 docker compose ps          # 三個容器（db、backend、frontend）都應為 healthy
@@ -152,12 +184,13 @@ docker compose ps          # 三個容器（db、backend、frontend）都應為 
 
 ### 1.8 驗證
 
+在 EC2 上：
 ```bash
-curl -kI https://localhost/              # 預期 200
-curl -k  https://localhost/api/health    # 預期 {"status":"ok"} 之類的 200 回應
-curl -I  http://localhost/               # 預期 301 轉址到 https
+curl -I http://localhost/health        # 預期 200（ALB 健康檢查用）
+curl -I http://localhost/              # 預期 200（前端頁面）
+curl    http://localhost/api/health    # 預期 {"status":"ok"} 之類的 200 回應
 ```
-接著用瀏覽器開 `https://<Elastic IP 或網域>`。自簽憑證會顯示警告，選擇「繼續前往」即可。
+接著到 AWS 主控台確認 Target Group 的目標狀態為 **healthy**，再用瀏覽器開 `https://cve.iisi-dapd.com`。若 Target 是 unhealthy，見 §6。
 
 ### 1.9 初始化設定
 
@@ -165,7 +198,7 @@ curl -I  http://localhost/               # 預期 301 轉址到 https
 
 ### 1.10 收尾
 
-- 驗證完成後，再把 DNS 指到 Elastic IP。
+- 驗證完成後，再把 DNS（`cve.iisi-dapd.com`）指到 ALB。
 - 若有舊主機，最後再關閉舊主機的入口規則（參見 [§5](#5-移除舊環境)）。
 
 ---
@@ -198,13 +231,12 @@ gunzip -c backup-xxxx.sql.gz | docker exec -i sentinel-cve-db psql -U sentinel -
 
 ---
 
-## 4. 更換為正式憑證
+## 4. HTTPS 與憑證（由 ALB 處理）
 
-要避免瀏覽器警告，可改用內部 CA 或公開憑證：把含中繼憑證鏈的 `server.crt` 與 `server.key` 覆蓋到 `./certs/`，再執行：
-```bash
-docker compose restart frontend
-```
-自簽憑證到期（預設 365 天）前，請重新執行 `FORCE=1 scripts/gen-selfsigned.sh <IP或網域>` 並重啟前端。
+憑證在 AWS ACM，綁在 ALB 的 HTTPS Listener（443）上；憑證續期由 ACM 自動處理。主機與 Docker 這一側**不需要任何憑證操作**。常見的 ALB 設定：
+- Listener 443 (HTTPS) → 轉發到 Target Group（HTTP 80）。
+- 可另設 Listener 80 (HTTP) → 轉址到 443，讓使用者輸入 `http://` 也會導到 https。
+- Nginx 會把 ALB 帶來的 `X-Forwarded-Proto`、`X-Forwarded-For` 轉給後端，`APP_URL` 請維持 `https://cve.iisi-dapd.com`。
 
 ---
 
@@ -245,12 +277,13 @@ docker images
 
 | 狀況 | 處理 |
 | --- | --- |
-| 瀏覽器連不上 | 檢查安全群組是否開 443；在伺服器上執行 `curl -k https://<Elastic IP>/api/health` 區分是網路還是服務問題 |
-| 前端容器一直重啟 | 通常是 `./certs/server.crt` 或 `server.key` 不存在；查看 `docker compose logs frontend` |
+| 瀏覽器連不上 `https://cve.iisi-dapd.com` | 先看 ALB Target Group 狀態；再檢查 ALB 安全群組是否開 443、EC2 安全群組是否允許來自 ALB 的 80；在 EC2 上執行 `curl -I http://localhost/health` 區分是網路還是服務問題 |
+| Target Group 顯示 unhealthy | 確認健康檢查設定為 HTTP、路徑 `/health`、成功碼 200；`curl -I http://localhost/health` 要回 200；確認 80 埠是本專案的 frontend 容器在監聽（`docker ps`，或 `sudo ss -ltnp` 查看 `:80`） |
+| 網頁出現 502 / 503 | 前端容器正常但後端未就緒：`docker compose ps`、`docker compose logs backend` |
+| 前端容器啟動失敗，提示 port is already allocated | 80 埠被其他容器占用（例如舊的 Nginx 測試容器），先 `docker stop` 它 |
 | `git clone` 說目的地已存在 | 改用 `git pull`，或換資料夾名稱 |
 | build 失敗 / 記憶體不足 | 使用 4GB 以上的機器，或加 swap |
-| 80 或 443 被占用 | 在 `.env` 設定 `HTTP_PORT`、`HTTPS_PORT`，並把 `APP_URL` 加上埠號 |
-| 想免瀏覽器警告 | 參見 §4 |
+| 80 被占用且無法釋放 | 在 `.env` 設定 `HTTP_PORT`（如 8081），並把 ALB Target Group 的埠改成相同值 |
 | 規格評估 | 最小 1 核 / 2GB / 20GB（不建議在伺服器上 build）；建議 2 核 / 4GB / 40GB |
 
 壓力測試方式請見 [README.md](README.md) §6。
