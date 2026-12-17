@@ -4,6 +4,9 @@ import { Dashboard } from './components/Dashboard';
 import { ProjectManager } from './components/ProjectManager';
 import { SystemManager } from './components/SystemManager';
 import { Documentation } from './components/Documentation';
+import { LoginPage, ResetPasswordPage } from './components/LoginPage';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { AuthProvider, useAuth } from './auth/AuthContext';
 import { CveDetailModal } from './components/CveDetailModal';
 import {
   MonitoredProduct,
@@ -28,6 +31,41 @@ const EMPTY_EMAIL_CONFIG: EmailNotificationConfig = {
 };
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
+  );
+}
+
+function AuthGate() {
+  const { user, loading } = useAuth();
+  const [resetToken, setResetToken] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get('reset'),
+  );
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center text-slate-500 text-sm">載入中...</div>;
+  }
+  if (resetToken && !user) {
+    return (
+      <ResetPasswordPage
+        token={resetToken}
+        onDone={() => {
+          window.history.replaceState({}, '', window.location.pathname);
+          setResetToken(null);
+        }}
+      />
+    );
+  }
+  if (!user) return <LoginPage />;
+  // key=user.id: remount (fresh state/data) when a different account logs in
+  return <MainApp key={user.id} />;
+}
+
+function MainApp() {
+  const { user, isAdmin, logout } = useAuth();
+  const [showChangePassword, setShowChangePassword] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [systemSubTab, setSystemSubTab] = useState<
     'schedule' | 'teams-notification' | 'logs' | 'email-smtp' | 'cpe-management'
@@ -69,12 +107,12 @@ export default function App() {
       const [resProd, resPrj, resEmail, resCve, resNotif, resRule, resWh, resLogs] = await Promise.all([
         fetchJson('/api/products'),
         fetchJson('/api/projects'),
-        fetchJson('/api/email/config'),
+        isAdmin ? fetchJson('/api/email/config') : Promise.resolve(null),
         fetchJson('/api/cves'),
         fetchJson('/api/alerts'),
         fetchJson('/api/rules'),
         fetchJson('/api/webhooks'),
-        fetchJson('/api/logs'),
+        isAdmin ? fetchJson('/api/logs') : Promise.resolve(null),
       ]);
 
       if (Array.isArray(resProd)) setProducts(resProd);
@@ -144,6 +182,10 @@ export default function App() {
           onAcknowledgeAlert={handleAcknowledgeAlert}
           onSelectCve={(cveId) => setSelectedCveId(cveId)}
           onRefreshData={reloadServerData}
+          user={user!}
+          isAdmin={isAdmin}
+          onLogout={logout}
+          onChangePassword={() => setShowChangePassword(true)}
         />
 
         {!dbConnected && (
@@ -180,9 +222,11 @@ export default function App() {
                 if (tab === 'projects') {
                   setActiveTab('projects');
                 } else if (tab === 'logs') {
+                  if (!isAdmin) return;
                   setSystemSubTab('logs');
                   setActiveTab('system-management');
                 } else {
+                  if (tab === 'system-management' && !isAdmin) return;
                   setActiveTab(tab);
                 }
               }}
@@ -200,7 +244,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'system-management' && (
+          {activeTab === 'system-management' && isAdmin && (
             <SystemManager
               projects={projects}
               emailConfig={emailConfig}
@@ -216,6 +260,7 @@ export default function App() {
       </div>
 
       {selectedCveId && <CveDetailModal cve={selectedCve} onClose={() => setSelectedCveId(null)} />}
+      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
     </div>
   );
 }

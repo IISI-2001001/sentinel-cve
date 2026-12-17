@@ -148,6 +148,9 @@ nano .env
 | `APP_URL` | `https://cve.iisi-dapd.com`（ALB 對外的 HTTPS 網址） |
 | `NVD_API_KEY` | 選填，可提高 NVD API 速率上限 |
 | `HTTP_PORT` | 選填，預設 80；ALB Target Group 轉發到這個埠，改了就要同步調整 Target Group |
+| `JWT_SECRET` | **必填**，登入 Token 簽章金鑰，至少 32 字元（`openssl rand -base64 48`）；未設定後端會拒絕啟動 |
+| `CVEADMIN_PASSWORD` | 選填，內建最高權限帳號 `cveadmin` 的初始密碼（至少 8 字元，含大小寫與符號，僅首次建立時使用）；未設定則使用預設密碼 `cveadmin`（**首次登入後請立即變更**） |
+| `CVEADMIN_RESET_PASSWORD` | 選填，忘記 cveadmin 密碼時暫時設定，重啟後端會重設一次，**重設後請移除此變數**；或改用 `scripts/reset-cveadmin.sh`（不需重啟） |
 
 ### 1.5 不需要憑證
 
@@ -194,7 +197,7 @@ curl    http://localhost/api/health    # 預期 {"status":"ok"} 之類的 200 �
 
 ### 1.9 初始化設定
 
-登入後到系統 UI 設定 NVD API Key、SMTP、Webhook、部門與專案經理清單等；這些不會預先寫入。如要沿用舊資料，請見 [§3 還原](#3-備份與還原)。
+以 `cveadmin` 登入（密碼為 `CVEADMIN_PASSWORD`；未設定則為預設密碼 `cveadmin`，請登入後立即變更）後，到「系統管理」設定 NVD API Key、SMTP、Webhook，並於「組織與使用者管理」建立部門與使用者、開通登入帳號。Cookie 的 `Secure` 旗標依 ALB 傳入的 `X-Forwarded-Proto=https` 自動設定。若忘記 cveadmin 密碼：在伺服器執行 `scripts/reset-cveadmin.sh`，或暫設 `CVEADMIN_RESET_PASSWORD` 後重啟後端。注意：上線後所有 `/api/*`（除 `/api/health`）都需登入，直接呼叫 API 的外部腳本會收到 401。如要沿用舊資料，請見 [§3 還原](#3-備份與還原)。
 
 ### 1.10 收尾
 

@@ -442,7 +442,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             }`}
           >
             <Building2 className="w-4 h-4 text-teal-600" />
-            <span>組織清單管理</span>
+            <span>組織與使用者管理</span>
           </button>
 
           <button
@@ -703,7 +703,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-teal-600" />
-                <span>組織清單管理 (Org Directory Management)</span>
+                <span>組織與使用者管理 (Organization &amp; Users)</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 維護「所屬部門」與「專案經理」清單，供「專案管理」的「新增專案」表單以下拉選單方式讀取。

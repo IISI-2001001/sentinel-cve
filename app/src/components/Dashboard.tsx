@@ -74,7 +74,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span>SOC 全時自動防護運作中</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">企業資安資產與 CVE 漏洞即時監控中心</h1>
-            <p className="text-slate-200 text-sm max-w-2xl leading-relaxed">
+            <p className="text-slate-200 text-sm leading-relaxed lg:whitespace-nowrap">
               SentinelCVE 自動追蹤科技堆棧資產、整合 NIST NVD v2.0 與 CISA KEV 官方資料庫，提供弱點比對、風險提醒與通報流程追蹤。
             </p>
           </div>

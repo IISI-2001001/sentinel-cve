@@ -11,12 +11,16 @@ COMPOSE=(docker compose --env-file "$ENV_FILE" -f docker-compose.prod.yml)
 
 [ -f "$ENV_FILE" ] || { echo "Missing $ENV_FILE (copy from .env.production.example)"; exit 1; }
 set -a; . "$ENV_FILE"; set +a
-for v in REGISTRY IMAGE_TAG POSTGRES_PASSWORD APP_URL; do
+for v in REGISTRY IMAGE_TAG POSTGRES_PASSWORD APP_URL JWT_SECRET; do
   [ -n "${!v:-}" ] || { echo "$v is not set in $ENV_FILE"; exit 1; }
 done
 case "$POSTGRES_PASSWORD" in
   CHANGE_ME*|sentinel) echo "POSTGRES_PASSWORD must be changed from the example/default value"; exit 1;;
 esac
+case "$JWT_SECRET" in
+  CHANGE_ME*) echo "JWT_SECRET must be changed from the example value"; exit 1;;
+esac
+[ "${#JWT_SECRET}" -ge 32 ] || { echo "JWT_SECRET must be at least 32 characters"; exit 1; }
 
 [ "${SKIP_PULL:-0}" = "1" ] || "${COMPOSE[@]}" pull
 "${COMPOSE[@]}" up -d

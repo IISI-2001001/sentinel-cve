@@ -34,6 +34,9 @@ services:
       - APP_URL=${APP_URL:-http://localhost}
       - DATABASE_URL=postgres://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel}@postgres:5432/${POSTGRES_DB:-sentinel_cve}
       - SEED_DEMO_DATA=${SEED_DEMO_DATA:-false}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required (>= 32 chars)}
+      - CVEADMIN_PASSWORD=${CVEADMIN_PASSWORD:-}
+      - CVEADMIN_RESET_PASSWORD=${CVEADMIN_RESET_PASSWORD:-}
     volumes:
       - dbconfig:/app/config
     healthcheck:

@@ -115,7 +115,43 @@ public class PersistenceRepository {
             CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications (status);
             ALTER TABLE products DROP COLUMN IF EXISTS criticality;
             ALTER TABLE project_managers ADD COLUMN IF NOT EXISTS email TEXT;
+            CREATE TABLE IF NOT EXISTS users (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL UNIQUE,
+              username TEXT,
+              email TEXT,
+              department TEXT,
+              role TEXT NOT NULL DEFAULT 'USER',
+              login_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+              password_hash TEXT,
+              token_version INT NOT NULL DEFAULT 0,
+              failed_attempts INT NOT NULL DEFAULT 0,
+              locked_until TIMESTAMPTZ,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+              last_login_at TIMESTAMPTZ
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (lower(username)) WHERE username IS NOT NULL;
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+              token_hash TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL,
+              expires_at TIMESTAMPTZ NOT NULL,
+              used BOOLEAN NOT NULL DEFAULT FALSE
+            );
             """);
+        migrateProjectManagersToUsers();
+    }
+
+    /** One-time copy of the legacy project_managers rows into users, preserving ids (projects reference them). */
+    private void migrateProjectManagersToUsers() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS migration_flags (name TEXT PRIMARY KEY)");
+        Integer done = jdbc.queryForObject("SELECT count(*) FROM migration_flags WHERE name = 'users_migrated'", Integer.class);
+        if (done != null && done > 0) return;
+        jdbc.update("""
+            INSERT INTO users (id, name, email, role, login_enabled, created_at)
+            SELECT id, name, email, 'USER', FALSE, created_at FROM project_managers
+            ON CONFLICT DO NOTHING
+            """);
+        jdbc.update("INSERT INTO migration_flags (name) VALUES ('users_migrated') ON CONFLICT DO NOTHING");
     }
 
     /** Normalizes a product name into the cache lookup key (case/whitespace-insensitive). */
@@ -195,34 +231,36 @@ public class PersistenceRepository {
         jdbc.update("DELETE FROM departments WHERE id = ?", id);
     }
 
+    private static final String PM_COLUMNS = "id, name, email, username, department, role, login_enabled, created_at";
+
     public List<java.util.Map<String, Object>> listProjectManagers() {
-        return jdbc.query("SELECT id, name, email, created_at FROM project_managers ORDER BY name ASC", orgEntryMapperWithEmail());
+        return jdbc.query("SELECT " + PM_COLUMNS + " FROM users WHERE role = 'USER' ORDER BY name ASC", orgEntryMapperWithEmail());
     }
 
     public java.util.Map<String, Object> addProjectManager(String name, String email) {
         String id = "pm-" + System.currentTimeMillis();
         jdbc.update("""
-            INSERT INTO project_managers (id, name, email) VALUES (?, ?, ?)
+            INSERT INTO users (id, name, email, role, login_enabled) VALUES (?, ?, ?, 'USER', FALSE)
             ON CONFLICT (name) DO NOTHING
             """, id, name, email);
         List<java.util.Map<String, Object>> rows = jdbc.query(
-            "SELECT id, name, email, created_at FROM project_managers WHERE name = ?", orgEntryMapperWithEmail(), name);
+            "SELECT " + PM_COLUMNS + " FROM users WHERE name = ?", orgEntryMapperWithEmail(), name);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     public java.util.Map<String, Object> updateProjectManager(String id, String name, String email) {
         if (name != null) {
-            jdbc.update("UPDATE project_managers SET name = ?, email = ? WHERE id = ?", name, email, id);
+            jdbc.update("UPDATE users SET name = ?, email = ? WHERE id = ? AND role = 'USER'", name, email, id);
         } else {
-            jdbc.update("UPDATE project_managers SET email = ? WHERE id = ?", email, id);
+            jdbc.update("UPDATE users SET email = ? WHERE id = ? AND role = 'USER'", email, id);
         }
         List<java.util.Map<String, Object>> rows = jdbc.query(
-            "SELECT id, name, email, created_at FROM project_managers WHERE id = ?", orgEntryMapperWithEmail(), id);
+            "SELECT " + PM_COLUMNS + " FROM users WHERE id = ?", orgEntryMapperWithEmail(), id);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     public void deleteProjectManager(String id) {
-        jdbc.update("DELETE FROM project_managers WHERE id = ?", id);
+        jdbc.update("DELETE FROM users WHERE id = ? AND role = 'USER'", id);
     }
 
     private RowMapper<java.util.Map<String, Object>> orgEntryMapperWithEmail() {
@@ -231,6 +269,10 @@ public class PersistenceRepository {
             row.put("id", rs.getString("id"));
             row.put("name", rs.getString("name"));
             row.put("email", rs.getString("email"));
+            row.put("username", rs.getString("username"));
+            row.put("department", rs.getString("department"));
+            row.put("role", rs.getString("role"));
+            row.put("loginEnabled", rs.getBoolean("login_enabled"));
             row.put("createdAt", rs.getTimestamp("created_at").toInstant().toString());
             return row;
         };

@@ -1,6 +1,25 @@
 server:
   port: ${PORT:5173}
 
+spring:
+  autoconfigure:
+    # Auth is handled by JwtAuthFilter; avoid Spring's generated default user/password.
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+app:
+  auth:
+    # Signing key for login cookies. Must be >= 32 chars; set JWT_SECRET in production.
+    jwt-secret: ${JWT_SECRET:}
+    token-hours: ${AUTH_TOKEN_HOURS:8}
+    max-failed-attempts: 5
+    lock-minutes: 15
+    min-password-length: 8
+    reset-token-minutes: 30
+    cveadmin-password: ${CVEADMIN_PASSWORD:}
+    cveadmin-reset-password: ${CVEADMIN_RESET_PASSWORD:}
+    # Local development only: allow a random JWT secret when JWT_SECRET is unset.
+    allow-ephemeral-secret: ${AUTH_ALLOW_EPHEMERAL_SECRET:false}
+
 logging:
   level:
     com.sentinelcve: INFO

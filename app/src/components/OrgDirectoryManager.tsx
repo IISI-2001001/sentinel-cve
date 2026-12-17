@@ -1,46 +1,95 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, UserCheck, Plus, Trash2, AlertCircle, CheckCircle2, Pencil, Check, X } from 'lucide-react';
+import {
+  Building2,
+  UserCheck,
+  Plus,
+  Trash2,
+  AlertCircle,
+  CheckCircle2,
+  Pencil,
+  KeyRound,
+  Lock,
+  Unlock,
+  ShieldCheck,
+} from 'lucide-react';
+import { readError } from '../lib/api';
 
-interface OrgEntry {
+interface Department {
   id: string;
   name: string;
-  email?: string;
   createdAt: string;
 }
 
+interface UserEntry {
+  id: string;
+  name: string;
+  username?: string | null;
+  email?: string | null;
+  department?: string | null;
+  role: 'SUPERADMIN' | 'USER';
+  loginEnabled: boolean;
+  hasPassword: boolean;
+  locked: boolean;
+  protectedAccount: boolean;
+  lastLoginAt?: string | null;
+}
+
+interface UserForm {
+  id: string | null;
+  name: string;
+  email: string;
+  department: string;
+  loginEnabled: boolean;
+  username: string;
+  password: string;
+  protectedAccount: boolean;
+  hasPassword: boolean;
+}
+
+const EMPTY_FORM: UserForm = {
+  id: null,
+  name: '',
+  email: '',
+  department: '',
+  loginEnabled: false,
+  username: '',
+  password: '',
+  protectedAccount: false,
+  hasPassword: false,
+};
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const inputClass =
+  'w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:outline-none focus:border-blue-500 shadow-2xs disabled:bg-slate-100 disabled:text-slate-400';
+
 /**
- * 「組織清單管理」頁面：維護 departments / project_managers 兩張對照表，
- * 供「專案管理」的「新增專案」表單以下拉選單方式讀取所屬部門與專案經理，取代原本的自由輸入文字。
- * （部署環境不在此維護：各客戶/專案所使用的環境不同，改為於個別專案的「使用產品清單」內自行維護。）
+ * 「組織與使用者管理」頁面（僅 cveadmin 可見）：維護部門清單與使用者。
+ * 使用者同時是「專案管理」的專案經理/通知收件人，並可被開通為可登入帳號（帳號 + 密碼）。
  */
 export const OrgDirectoryManager: React.FC = () => {
-  const [departments, setDepartments] = useState<OrgEntry[]>([]);
-  const [projectManagers, setProjectManagers] = useState<OrgEntry[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [users, setUsers] = useState<UserEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [newDeptName, setNewDeptName] = useState('');
-  const [newPmName, setNewPmName] = useState('');
-  const [newPmEmail, setNewPmEmail] = useState('');
   const [savingDept, setSavingDept] = useState(false);
-  const [savingPm, setSavingPm] = useState(false);
-  const [savingEmailId, setSavingEmailId] = useState<string | null>(null);
-  const [editingPmId, setEditingPmId] = useState<string | null>(null);
-  const [editPmName, setEditPmName] = useState('');
-  const [editPmEmail, setEditPmEmail] = useState('');
+  const [form, setForm] = useState<UserForm | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/org-directory');
-      if (!res.ok) throw new Error(`載入失敗 (HTTP ${res.status})`);
-      const data = await res.json();
-      setDepartments(data.departments || []);
-      setProjectManagers(data.projectManagers || []);
+      const [orgRes, userRes] = await Promise.all([fetch('/api/org-directory'), fetch('/api/users')]);
+      if (!orgRes.ok) throw new Error(await readError(orgRes, '載入失敗'));
+      if (!userRes.ok) throw new Error(await readError(userRes, '載入失敗'));
+      setDepartments((await orgRes.json()).departments || []);
+      setUsers(await userRes.json());
     } catch (err: any) {
-      setError(err.message || '載入組織清單失敗');
+      setError(err.message || '載入組織與使用者資料失敗');
     } finally {
       setLoading(false);
     }
@@ -57,11 +106,10 @@ export const OrgDirectoryManager: React.FC = () => {
     try {
       const res = await fetch('/api/org-directory/departments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ name: newDeptName.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `新增失敗 (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(await readError(res, '新增失敗'));
       setNotice(`已新增部門「${newDeptName.trim()}」。`);
       setNewDeptName('');
       await load();
@@ -72,90 +120,126 @@ export const OrgDirectoryManager: React.FC = () => {
     }
   };
 
-  const handleDeleteDepartment = async (entry: OrgEntry) => {
+  const handleDeleteDepartment = async (entry: Department) => {
     if (!window.confirm(`確定要刪除部門「${entry.name}」嗎？`)) return;
     setError(null);
     try {
       const res = await fetch(`/api/org-directory/departments/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(`刪除失敗 (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(await readError(res, '刪除失敗'));
       await load();
     } catch (err: any) {
       setError(err.message || '刪除部門失敗');
     }
   };
 
-  const handleAddProjectManager = async () => {
-    if (!newPmName.trim()) return;
-    setSavingPm(true);
-    setError(null);
+  const openEdit = (u: UserEntry) => {
+    setFormError(null);
+    setForm({
+      id: u.id,
+      name: u.name,
+      email: u.email || '',
+      department: u.department || '',
+      loginEnabled: u.loginEnabled,
+      username: u.username || '',
+      password: '',
+      protectedAccount: u.protectedAccount,
+      hasPassword: u.hasPassword,
+    });
+  };
+
+  const handleSaveUser = async () => {
+    if (!form) return;
+    setSavingUser(true);
+    setFormError(null);
     try {
-      const res = await fetch('/api/org-directory/project-managers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newPmName.trim(), email: newPmEmail.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `新增失敗 (HTTP ${res.status})`);
-      setNotice(`已新增使用者「${newPmName.trim()}」。`);
-      setNewPmName('');
-      setNewPmEmail('');
-      await load();
-    } catch (err: any) {
-      setError(err.message || '新增使用者失敗');
-    } finally {
-      setSavingPm(false);
-    }
-  };
-
-  const handleStartEditProjectManager = (entry: OrgEntry) => {
-    setEditingPmId(entry.id);
-    setEditPmName(entry.name);
-    setEditPmEmail(entry.email || '');
-    setError(null);
-  };
-
-  const handleCancelEditProjectManager = () => {
-    setEditingPmId(null);
-    setEditPmName('');
-    setEditPmEmail('');
-  };
-
-  const handleSaveProjectManager = async (entry: OrgEntry) => {
-    if (!editPmName.trim()) {
-      setError('姓名不可為空白');
-      return;
-    }
-    setSavingEmailId(entry.id);
-    setError(null);
-    try {
-      const res = await fetch(`/api/org-directory/project-managers/${encodeURIComponent(entry.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: editPmName.trim(), email: editPmEmail.trim() }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `更新失敗 (HTTP ${res.status})`);
+      if (form.id === null) {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({
+            name: form.name,
+            email: form.email,
+            department: form.department,
+            loginEnabled: form.loginEnabled,
+            username: form.username,
+            password: form.password,
+          }),
+        });
+        if (!res.ok) throw new Error(await readError(res, '新增失敗'));
+        setNotice(`已新增使用者「${form.name.trim()}」。`);
+      } else {
+        if (form.password) {
+          const pwRes = await fetch(`/api/users/${encodeURIComponent(form.id)}/password`, {
+            method: 'POST',
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ password: form.password }),
+          });
+          if (!pwRes.ok) throw new Error(await readError(pwRes, '設定密碼失敗'));
+        }
+        const res = await fetch(`/api/users/${encodeURIComponent(form.id)}`, {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify(
+            form.protectedAccount
+              ? { email: form.email, department: form.department }
+              : {
+                  name: form.name,
+                  email: form.email,
+                  department: form.department,
+                  loginEnabled: form.loginEnabled,
+                  username: form.username,
+                },
+          ),
+        });
+        if (!res.ok) throw new Error(await readError(res, '更新失敗'));
+        setNotice(`已更新使用者「${form.name.trim()}」。`);
       }
-      setEditingPmId(null);
+      setForm(null);
       await load();
     } catch (err: any) {
-      setError(err.message || '更新使用者失敗');
+      setFormError(err.message || '儲存失敗');
     } finally {
-      setSavingEmailId(null);
+      setSavingUser(false);
     }
   };
 
-  const handleDeleteProjectManager = async (entry: OrgEntry) => {
-    if (!window.confirm(`確定要刪除使用者「${entry.name}」嗎？`)) return;
+  const handleUnlock = async (u: UserEntry) => {
     setError(null);
     try {
-      const res = await fetch(`/api/org-directory/project-managers/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(`刪除失敗 (HTTP ${res.status})`);
+      const res = await fetch(`/api/users/${encodeURIComponent(u.id)}/unlock`, { method: 'POST' });
+      if (!res.ok) throw new Error(await readError(res, '解除鎖定失敗'));
+      setNotice(`已解除「${u.name}」的鎖定。`);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDeleteUser = async (u: UserEntry) => {
+    if (!window.confirm(`確定要刪除使用者「${u.name}」嗎？`)) return;
+    setError(null);
+    try {
+      let res = await fetch(`/api/users/${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+      if (res.status === 409) {
+        const data = await res.json().catch(() => ({}));
+        if (!window.confirm(`${data.error || '此使用者仍被專案引用'}\n\n仍要刪除嗎？（專案的通知收件人將失效）`)) return;
+        res = await fetch(`/api/users/${encodeURIComponent(u.id)}?force=true`, { method: 'DELETE' });
+      }
+      if (!res.ok) throw new Error(await readError(res, '刪除失敗'));
       await load();
     } catch (err: any) {
       setError(err.message || '刪除使用者失敗');
     }
+  };
+
+  const statusBadge = (u: UserEntry) => {
+    if (u.locked) {
+      return <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-50 text-rose-700 border border-rose-200">已鎖定</span>;
+    }
+    if (u.loginEnabled) {
+      return <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-emerald-50 text-emerald-700 border border-emerald-200">可登入</span>;
+    }
+    return <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-slate-100 text-slate-500 border border-slate-200">未開通</span>;
   };
 
   return (
@@ -173,9 +257,9 @@ export const OrgDirectoryManager: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Departments */}
-        <div className="border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="border border-slate-200 rounded-2xl overflow-hidden self-start">
           <div className="bg-slate-50 border-b border-slate-200 p-4 space-y-3">
             <div className="text-xs font-bold text-slate-700 uppercase flex items-center space-x-1.5">
               <Building2 className="w-3.5 h-3.5 text-blue-600" />
@@ -187,14 +271,14 @@ export const OrgDirectoryManager: React.FC = () => {
                 value={newDeptName}
                 onChange={(e) => setNewDeptName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddDepartment()}
-                placeholder="輸入部門名稱，例如 資訊技術部門"
-                className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:outline-none focus:border-blue-500 shadow-2xs"
+                placeholder="輸入部門名稱"
+                className={inputClass}
               />
               <button
                 type="button"
                 disabled={savingDept || !newDeptName.trim()}
                 onClick={handleAddDepartment}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0"
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm disabled:opacity-50 shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>新增</span>
@@ -223,116 +307,160 @@ export const OrgDirectoryManager: React.FC = () => {
           </div>
         </div>
 
-        {/* Project Managers / Users */}
-        <div className="border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="bg-slate-50 border-b border-slate-200 p-4 space-y-3">
+        {/* Users */}
+        <div className="lg:col-span-2 border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="bg-slate-50 border-b border-slate-200 p-4 flex items-center justify-between">
             <div className="text-xs font-bold text-slate-700 uppercase flex items-center space-x-1.5">
               <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-              <span>使用者清單</span>
+              <span>使用者清單（共 {users.length} 位）</span>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newPmName}
-                onChange={(e) => setNewPmName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleAddProjectManager()}
-                placeholder="輸入姓名"
-                className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:outline-none focus:border-blue-500 shadow-2xs"
-              />
-              <input
-                type="email"
-                value={newPmEmail}
-                onChange={(e) => setNewPmEmail(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleAddProjectManager()}
-                placeholder="Email（選填）"
-                className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:outline-none focus:border-blue-500 shadow-2xs"
-              />
-              <button
-                type="button"
-                disabled={savingPm || !newPmName.trim()}
-                onClick={handleAddProjectManager}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>新增</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setForm({ ...EMPTY_FORM });
+              }}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>新增使用者</span>
+            </button>
           </div>
-          <div className="divide-y divide-slate-100">
-            {loading && <div className="px-4 py-6 text-center text-slate-400 text-xs">載入中...</div>}
-            {!loading && projectManagers.length === 0 && (
-              <div className="px-4 py-6 text-center text-slate-400 text-xs">尚無使用者資料，請於上方新增。</div>
-            )}
-            {!loading &&
-              projectManagers.map((entry) => {
-                const isEditing = editingPmId === entry.id;
-                const isSaving = savingEmailId === entry.id;
-                if (isEditing) {
-                  return (
-                    <div key={entry.id} className="flex items-center justify-between gap-2 px-4 py-2.5 bg-blue-50/40">
-                      <input
-                        type="text"
-                        value={editPmName}
-                        onChange={(e) => setEditPmName(e.target.value)}
-                        placeholder="姓名"
-                        className="w-28 shrink-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-blue-500"
-                      />
-                      <input
-                        type="email"
-                        value={editPmEmail}
-                        onChange={(e) => setEditPmEmail(e.target.value)}
-                        placeholder="尚未設定 Email"
-                        className="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:border-blue-500 placeholder:text-slate-400"
-                      />
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => handleSaveProjectManager(entry)}
-                        className="p-1.5 rounded-lg hover:bg-emerald-50 text-emerald-600 shrink-0 disabled:opacity-50"
-                        title="儲存"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={handleCancelEditProjectManager}
-                        className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 shrink-0 disabled:opacity-50"
-                        title="取消"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  );
-                }
-                return (
-                  <div key={entry.id} className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-slate-50/60">
-                    <span className="text-xs font-bold text-slate-900 shrink-0">{entry.name}</span>
-                    <span className="flex-1 min-w-0 text-xs text-slate-600 font-medium truncate">
-                      {entry.email || <span className="text-slate-400">尚未設定 Email</span>}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleStartEditProjectManager(entry)}
-                      className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600 shrink-0"
-                      title="編輯"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProjectManager(entry)}
-                      className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 shrink-0"
-                      title="刪除"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50/60 text-slate-500 text-left">
+                <tr>
+                  <th className="px-4 py-2 font-semibold">姓名</th>
+                  <th className="px-4 py-2 font-semibold">Email</th>
+                  <th className="px-4 py-2 font-semibold">部門</th>
+                  <th className="px-4 py-2 font-semibold">帳號</th>
+                  <th className="px-4 py-2 font-semibold">登入狀態</th>
+                  <th className="px-4 py-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-400">載入中...</td>
+                  </tr>
+                )}
+                {!loading &&
+                  users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/60">
+                      <td className="px-4 py-2.5 font-bold text-slate-900">
+                        <div className="flex items-center space-x-1.5">
+                          <span>{u.name}</span>
+                          {u.protectedAccount && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                              <ShieldCheck className="w-3 h-3 mr-0.5" />
+                              最高權限
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{u.email || <span className="text-slate-400">未設定</span>}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{u.department || <span className="text-slate-400">—</span>}</td>
+                      <td className="px-4 py-2.5 font-mono text-slate-600">{u.username || <span className="text-slate-400">—</span>}</td>
+                      <td className="px-4 py-2.5">{statusBadge(u)}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center justify-end space-x-1">
+                          {u.locked && (
+                            <button type="button" onClick={() => handleUnlock(u)} title="解除鎖定"
+                              className="p-1.5 rounded-lg hover:bg-amber-50 text-amber-600">
+                              <Unlock className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button type="button" onClick={() => openEdit(u)} title="編輯 / 設定密碼"
+                            className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600">
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          {u.protectedAccount ? (
+                            <span className="p-1.5 text-slate-300" title="內建最高權限帳號不可刪除">
+                              <Lock className="w-3.5 h-3.5" />
+                            </span>
+                          ) : (
+                            <button type="button" onClick={() => handleDeleteUser(u)} title="刪除"
+                              className="p-1.5 rounded-lg hover:bg-red-50 text-red-600">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              {form.id === null ? '新增使用者' : `編輯使用者：${form.name}`}
+            </h3>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">姓名</label>
+              <input className={inputClass} value={form.name} disabled={form.protectedAccount}
+                onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email（通知、忘記密碼用，選填）</label>
+              <input className={inputClass} type="email" value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">所屬部門（選填）</label>
+              <select className={inputClass} value={form.department}
+                onChange={(e) => setForm({ ...form, department: e.target.value })}>
+                <option value="">未指定</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.name}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  登入帳號（留空時，開通登入會預設取 Email @ 前面的部分）
+                </label>
+                <input className={inputClass} value={form.username} autoComplete="off"
+                  disabled={form.protectedAccount}
+                  placeholder={form.email.includes('@') ? form.email.split('@')[0].trim() : ''}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })} />
+              </div>
+              <div>
+                <label className="flex items-center text-[11px] font-semibold text-slate-600 mb-1">
+                  <KeyRound className="w-3 h-3 mr-1" />
+                  {form.id === null || !form.hasPassword ? '密碼（至少 8 字元，含大小寫與符號）' : '重設密碼（留空表示不變更）'}
+                </label>
+                <input className={inputClass} type="password" value={form.password} autoComplete="new-password"
+                  onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              </div>
+              {!form.protectedAccount && (
+                <label className="flex items-center space-x-2 text-xs font-bold text-slate-700">
+                  <input type="checkbox" checked={form.loginEnabled}
+                    onChange={(e) => setForm({ ...form, loginEnabled: e.target.checked })} />
+                  <span>允許登入系統</span>
+                </label>
+              )}
+            </div>
+            {formError && <p className="text-xs font-bold text-rose-600">{formError}</p>}
+            <div className="flex justify-end space-x-2 pt-1">
+              <button type="button" onClick={() => setForm(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">
+                取消
+              </button>
+              <button type="button" disabled={savingUser || !form.name.trim()} onClick={handleSaveUser}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">
+                儲存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -16,8 +16,12 @@ import {
   FolderKanban,
   Settings,
   BookOpen,
+  UserCircle,
+  KeyRound,
+  LogOut,
 } from 'lucide-react';
 import { AlertNotification, MonitoredProduct } from '../types';
+import type { AuthUser } from '../auth/AuthContext';
 
 interface NavbarProps {
   activeTab: string;
@@ -29,6 +33,10 @@ interface NavbarProps {
   onAcknowledgeAlert: (id: string) => void;
   onSelectCve: (cveId: string) => void;
   onRefreshData: () => Promise<void>;
+  user: AuthUser;
+  isAdmin: boolean;
+  onLogout: () => void;
+  onChangePassword: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -41,9 +49,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   onAcknowledgeAlert,
   onSelectCve,
   onRefreshData,
+  user,
+  isAdmin,
+  onLogout,
+  onChangePassword,
 }) => {
 
   const [showBellDropdown, setShowBellDropdown] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleManualRefresh = async () => {
@@ -61,7 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems: Array<{ id: string; label: string; icon: any; badge?: number | string }> = [
     { id: 'dashboard', label: '總覽儀表板', icon: Activity },
     { id: 'projects', label: '專案管理', icon: FolderKanban },
-    { id: 'system-management', label: '系統管理', icon: Settings },
+    ...(isAdmin ? [{ id: 'system-management', label: '系統管理', icon: Settings }] : []),
     { id: 'documentation', label: '系統說明與專業名詞', icon: BookOpen },
   ];
 
@@ -82,7 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   Sentinel<span className="text-blue-600">CVE</span>
                 </span>
                 <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded">
-                  v2.5 Enterprise
+                  v{__APP_VERSION__}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-mono hidden sm:block">CVE 漏洞即時監控與自動警報系統</p>
@@ -196,6 +209,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
 
                   <div className="p-2 bg-slate-50 border-t border-slate-200 text-center">
+                    {isAdmin && (
                     <button
                       onClick={() => {
                         setActiveTab('system-management');
@@ -205,7 +219,52 @@ export const Navbar: React.FC<NavbarProps> = ({
                     >
                       進入系統管理與設定中心 &rarr;
                     </button>
+                    )}
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* User menu */}
+            <div className="relative">
+              <button
+                onClick={() => setShowUserMenu(!showUserMenu)}
+                className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 shadow-2xs"
+              >
+                <UserCircle className="w-4 h-4 text-slate-500" />
+                <span className="hidden sm:inline max-w-[140px] truncate">{user.name}</span>
+                {isAdmin && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
+                    管理員
+                  </span>
+                )}
+              </button>
+              {showUserMenu && (
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-slate-200 shadow-2xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-100">
+                    <div className="text-sm font-bold text-slate-900 truncate">{user.name}</div>
+                    <div className="text-xs text-slate-500 font-mono truncate">{user.username}</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      onChangePassword();
+                    }}
+                    className="w-full flex items-center space-x-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    <KeyRound className="w-4 h-4 text-slate-400" />
+                    <span>變更密碼</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      onLogout();
+                    }}
+                    className="w-full flex items-center space-x-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>登出</span>
+                  </button>
                 </div>
               )}
             </div>

@@ -20,7 +20,10 @@ public class SentinelCveApplication {
     /** Equivalent to `await initDb(); await loadPersistedState();` at the top of startServer()
      * in server.ts: runs once at boot, before the embedded web server starts accepting traffic. */
     @Bean
-    public CommandLineRunner initState(StateService stateService) {
-        return args -> stateService.initAndLoad();
+    public CommandLineRunner initState(StateService stateService, com.sentinelcve.auth.AuthBootstrap authBootstrap) {
+        return args -> {
+            stateService.initAndLoad();
+            authBootstrap.run();
+        };
     }
 }
