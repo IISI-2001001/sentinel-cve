@@ -17,7 +17,7 @@
 
 ### 1.1 建立 EC2
 
-- 規格：`t3.medium`（2 核 / 4GB RAM），EBS 20GB 以上，Amazon Linux 2023 或 Ubuntu 22.04/24.04。
+- 規格：`t3.medium`（2 核 / 4GB RAM），EBS 20GB 以上，**Ubuntu 22.04 / 24.04 LTS**（亦可用 Amazon Linux 2023，安裝指令見 §1.2）。
   - 在伺服器上 build 前後端很吃記憶體，**至少 4GB**；若只有 2GB，請先加 swap。
 - 綁定 **Elastic IP**，否則 EC2 重啟後公開 IP 會改變，憑證與網址會失效。
 - 安全群組（Security Group）：
@@ -32,7 +32,55 @@
 
 ### 1.2 安裝 Docker 並設為開機啟動
 
-Amazon Linux 2023：
+#### Ubuntu 22.04 / 24.04（EC2 建議）
+
+EC2 的 Ubuntu 預設使用者是 `ubuntu`，登入方式：`ssh -i <key.pem> ubuntu@<Elastic IP>`。
+
+```bash
+# 1. 更新套件並安裝前置工具
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git openssl
+
+# 2. 加入 Docker 官方 apt 來源
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
+https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+# 3. 安裝 Docker Engine 與 compose plugin，並設為開機啟動
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+
+# 4. 讓 ubuntu 使用者不用 sudo 執行 docker
+sudo usermod -aG docker $USER
+exit      # 重新登入後生效
+```
+重新登入後確認：
+```bash
+docker version
+docker compose version
+systemctl is-enabled docker     # 應顯示 enabled
+```
+
+Ubuntu 注意事項：
+- **不要**使用 Ubuntu 內建的 `docker.io` 套件，版本較舊且可能沒有 `docker compose`（v2）；請用上面的 Docker 官方來源。
+- Ubuntu 預設防火牆 `ufw` 通常是停用的，網路存取以 EC2 安全群組為準；若你有啟用 `ufw`，請放行 `22`、`80`、`443`：`sudo ufw allow 22,80,443/tcp`。
+- 後續步驟的路徑與指令在 Ubuntu 上完全相同；`scripts/*.sh` 若沒有執行權限，用 `bash scripts/xxx.sh` 執行。
+- 用 `sudo` 執行 `docker compose` 時，請確認仍在專案目錄；一般情況下加入 docker 群組後不需要 `sudo`。
+
+加 swap（記憶體不足時）：
+```bash
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab     # 重開機後仍保留
+free -h
+```
+
+#### Amazon Linux 2023（替代方案）
+
 ```bash
 sudo dnf install -y docker git
 sudo systemctl enable --now docker
@@ -47,7 +95,6 @@ sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 exit     # 重新登入，docker 群組才會生效
 docker compose version
 ```
-Ubuntu 請改用 Docker 官方 `docker-ce` 套件（內含 compose plugin），並同樣執行 `sudo systemctl enable --now docker`。
 
 ### 1.3 取得程式碼
 
@@ -101,11 +148,7 @@ docker compose ps          # 三個容器（db、backend、frontend）都應為 
 ```
 第一次 build 需要數分鐘。資料表會在後端首次啟動時自動建立，資料庫初始為空。
 
-若 build 因記憶體不足失敗，先加 2GB swap 再重試：
-```bash
-sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
-sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
-```
+若 build 因記憶體不足失敗，先加 2GB swap 再重試（指令見 §1.2 的「加 swap」）。
 
 ### 1.8 驗證
 
