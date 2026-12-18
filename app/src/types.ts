@@ -1,5 +1,87 @@
 export type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
+export interface VersionEventProject {
+  projectId: string;
+  projectName: string;
+  environment?: string;
+  targetVersion?: string;
+}
+
+export interface ProductVersionEvent {
+  id: string;
+  productId: string;
+  productName: string;
+  version: string;
+  versionLine?: string;
+  channel?: string;
+  releaseDate?: string;
+  detectedAt: string;
+  sourceUrl?: string;
+  baseline?: boolean;
+  affectedProjects: VersionEventProject[];
+}
+
+export interface VersionMonitorConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+  teamsEnabled: boolean;
+  teamsWebhookUrl: string;
+  emailEnabled: boolean;
+  emailRecipientIds: string[];
+  lastRunAt?: string;
+  nextRunAt?: string;
+}
+
+export interface VersionSourceConfig {
+  type: string;
+  params: Record<string, string>;
+}
+
+export interface VersionSourceView extends VersionSourceConfig {
+  builtin: boolean;
+  label: string;
+  summary: string;
+}
+
+export interface VersionSourceMetaParam {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required: boolean;
+  options: string[];
+}
+
+export interface VersionSourceMeta {
+  generic: { id: string; label: string; description: string; params: VersionSourceMetaParam[] }[];
+  customs: { id: string; label: string; description: string }[];
+}
+
+export interface VersionSourceEntry {
+  version: string;
+  versionLine: string;
+  channel: string;
+  releaseDate?: string;
+  sourceUrl?: string;
+}
+
+export interface VersionSourceSuggestion {
+  config: VersionSourceConfig;
+  reason: string;
+  sample: VersionSourceEntry[];
+}
+
+export interface VersionMonitorProduct {
+  id: string;
+  name: string;
+  enabled: boolean;
+  lastDetectedVersion?: string;
+  lastDetectedAt?: string;
+  lastCheckedAt?: string;
+  lastError?: string;
+  source?: VersionSourceView | null;
+  status: 'none' | 'pending' | 'ok' | 'error';
+}
+
 export interface CVSSv3Metrics {
   baseScore: number;
   severity: SeverityLevel;
@@ -151,11 +233,6 @@ export interface Project {
   deploymentEnvironments?: string[]; // 此專案可用的部署環境清單（各客戶/專案不同，於專案內自行維護，預設 DEV/SIT/UAT/PRD）
   notifyEmail: boolean;
   notifyFrequency?: NotificationFrequency; // 個別專案通知頻率
-  versionNotifyEnabled?: boolean;
-  versionNotifyFrequency?: NotificationFrequency;
-  versionNotifyLastRunAt?: string;
-  versionNotifyNextRunAt?: string;
-  versionNotifyLastSignature?: string;
   cveNotifyEnabled?: boolean;
   cveNotifyFrequency?: NotificationFrequency;
   cveNotifyLastRunAt?: string;

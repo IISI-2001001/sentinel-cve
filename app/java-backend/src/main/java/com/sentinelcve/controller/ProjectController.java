@@ -115,8 +115,6 @@ public class ProjectController {
         );
         newProject.setNotifyEmail(payload.containsKey("notifyEmail") ? truthy(payload.get("notifyEmail")) : false);
         newProject.setNotifyFrequency(notifyFrequency);
-        newProject.setVersionNotifyEnabled(payload.containsKey("versionNotifyEnabled") ? truthy(payload.get("versionNotifyEnabled")) : false);
-        newProject.setVersionNotifyFrequency(nonBlank(asString(payload.get("versionNotifyFrequency")), "DAILY"));
         newProject.setCveNotifyEnabled(payload.containsKey("cveNotifyEnabled") ? truthy(payload.get("cveNotifyEnabled")) : false);
         newProject.setCveNotifyFrequency(nonBlank(asString(payload.get("cveNotifyFrequency")), notifyFrequency));
         newProject.setTeamsWebhookUrl(teamsWebhookUrl);
@@ -164,8 +162,7 @@ public class ProjectController {
             "INFO",
             "更新專案資訊與通報頻率: " + project.getName(),
             project.getName(),
-            "版本: " + nonBlank(project.getVersionNotifyFrequency(), "DAILY")
-                + " / CVE: " + nonBlank(project.getCveNotifyFrequency(), nonBlank(project.getNotifyFrequency(), "REALTIME"))
+            "CVE: " + nonBlank(project.getCveNotifyFrequency(), nonBlank(project.getNotifyFrequency(), "REALTIME"))
         );
         stateService.persist();
         return ResponseEntity.ok(project);
@@ -258,35 +255,6 @@ public class ProjectController {
         }
     }
 
-    @PostMapping("/{id}/notify-version-now")
-    public ResponseEntity<?> notifyVersionNow(@PathVariable String id) {
-        Project project;
-        synchronized (state.lock) {
-            project = state.projects.stream().filter(item -> id.equals(item.getId())).findFirst().orElse(null);
-        }
-        if (project == null) {
-            return error(HttpStatus.NOT_FOUND, "專案不存在");
-        }
-        if (!canDispatchNotification(project)) {
-            return error(HttpStatus.BAD_REQUEST, "請先設定 Teams Webhook 並啟用通知，或啟用 Email 通知並勾選收件人。");
-        }
-
-        try {
-            ProjectDigestService.DigestResult result = projectDigestService.dispatchProjectDigest(project, "VERSION", true);
-            LinkedHashMap<String, Object> response = new LinkedHashMap<>();
-            response.put("success", true);
-            response.put("sent", result.getSent());
-            response.put("recipients", result.getRecipients());
-            response.put("emailsSent", result.getEmailsSent());
-            response.put("message", result.getSent() > 0
-                ? "已手動發送 " + result.getSent() + " 項版本更新至 " + result.getRecipients() + " 個 Teams Webhook" + (result.getEmailsSent() > 0 ? "，並寄出 " + result.getEmailsSent() + " 封 Email 通知" : "") + "。"
-                : "目前沒有需要通知的版本更新。");
-            return ResponseEntity.ok(response);
-        } catch (Exception err) {
-            return error(HttpStatus.BAD_GATEWAY, safeMessage(err, "版本通知發送失敗"));
-        }
-    }
-
     @PostMapping("/{id}/notify-cve-now")
     public ResponseEntity<?> notifyCveNow(@PathVariable String id) {
         Project project;
@@ -301,7 +269,7 @@ public class ProjectController {
         }
 
         try {
-            ProjectDigestService.DigestResult result = projectDigestService.dispatchProjectDigest(project, "CVE", true);
+            ProjectDigestService.DigestResult result = projectDigestService.dispatchProjectDigest(project, true);
             LinkedHashMap<String, Object> response = new LinkedHashMap<>();
             response.put("success", true);
             response.put("sent", result.getSent());

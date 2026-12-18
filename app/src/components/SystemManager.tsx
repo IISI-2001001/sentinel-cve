@@ -42,6 +42,7 @@ import { OrgDirectoryManager } from './OrgDirectoryManager';
 import { NvdApiKeyManager } from './NvdApiKeyManager';
 import { DbConnectionManager } from './DbConnectionManager';
 import { SystemLogs } from './SystemLogs';
+import { VersionMonitorManager } from './VersionMonitorManager';
 
 interface SystemManagerProps {
   projects: Project[];
@@ -49,7 +50,7 @@ interface SystemManagerProps {
   logs: ScanLog[];
   onRefreshData: () => void;
   onSelectCve: (cveId: string) => void;
-  defaultSubTab?: 'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs';
+  defaultSubTab?: 'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor';
 }
 
 export const SystemManager: React.FC<SystemManagerProps> = ({
@@ -61,7 +62,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
   defaultSubTab = 'schedule',
 }) => {
   const [subTab, setSubTab] = useState<
-    'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs'
+    'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor'
   >(defaultSubTab);
 
   // Sync defaultSubTab if updated externally
@@ -434,6 +435,18 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
           </button>
 
           <button
+            onClick={() => setSubTab('version-monitor')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              subTab === 'version-monitor'
+                ? 'bg-white text-blue-700 shadow-2xs border border-blue-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <Layers className="w-4 h-4 text-blue-600" />
+            <span>產品版本監控</span>
+          </button>
+
+          <button
             onClick={() => setSubTab('org-directory')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               subTab === 'org-directory'
@@ -693,6 +706,22 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
           </div>
 
           <CpeManager />
+        </div>
+      )}
+
+      {/* Sub-Tab View: Product Version Monitor (global) */}
+      {subTab === 'version-monitor' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-6">
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+              <Layers className="w-5 h-5 text-blue-600" />
+              <span>產品版本監控 (Product Version Monitor)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              統一監控各產品的新版本發布，結果記錄於「產品版本」頁，並以全域 Teams／Email 通知。
+            </p>
+          </div>
+          <VersionMonitorManager onChanged={onRefreshData} />
         </div>
       )}
 

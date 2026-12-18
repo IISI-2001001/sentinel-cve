@@ -40,7 +40,7 @@ import {
   ArrowUpDown,
   Mail,
 } from 'lucide-react';
-import { Project, MonitoredProduct, EmailNotificationConfig, Ticket, TicketStatus, TicketPriority, TicketCveInfo, ActionStep, ProjectProductBinding, CVEItem } from '../types';
+import { Project, MonitoredProduct, EmailNotificationConfig, Ticket, TicketStatus, TicketPriority, TicketCveInfo, ActionStep, ProjectProductBinding, CVEItem, ProductVersionEvent } from '../types';
 import { TicketDetailModal } from './TicketDetailModal';
 
 interface ProjectManagerProps {
@@ -94,6 +94,15 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
 
   // CVE List State
+  const [versionEvents, setVersionEvents] = useState<ProductVersionEvent[]>([]);
+  const [expandedHints, setExpandedHints] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    fetch('/api/version-events')
+      .then((res) => res.json())
+      .then((data) => Array.isArray(data?.events) && setVersionEvents(data.events))
+      .catch((err) => console.warn('Failed to fetch version events:', err));
+  }, []);
+
   const [allCves, setAllCves] = useState<CVEItem[]>(propsCves || []);
 
   useEffect(() => {
@@ -138,7 +147,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [ticketFilterStatus, setTicketFilterStatus] = useState<string>('ALL');
-  const [manualNotifyKind, setManualNotifyKind] = useState<'VERSION' | 'CVE' | null>(null);
+  const [manualNotifyKind, setManualNotifyKind] = useState<'CVE' | null>(null);
   const [editingTicket, setEditingTicket] = useState<Ticket | null>(null);
   const [resolvingTicket, setResolvingTicket] = useState<Ticket | null>(null);
   const [resolutionNoteInput, setResolutionNoteInput] = useState('');
@@ -483,7 +492,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [formSecondary, setFormSecondary] = useState('');
   const [formSelectedProducts, setFormSelectedProducts] = useState<string[]>([]);
   const [formNotifyEmail, setFormNotifyEmail] = useState(false);
-  const [formVersionNotifyEnabled, setFormVersionNotifyEnabled] = useState(false);
   const [formCveNotifyEnabled, setFormCveNotifyEnabled] = useState(false);
   const [formNotifyMinCvss, setFormNotifyMinCvss] = useState(7.0);
   const [formNotifyCisaKevOnly, setFormNotifyCisaKevOnly] = useState(false);
@@ -563,7 +571,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormContactEmail('');
     setFormSelectedProducts([]);
     setFormNotifyEmail(false);
-    setFormVersionNotifyEnabled(false);
     setFormCveNotifyEnabled(false);
     setFormNotifyMinCvss(7.0);
     setFormNotifyCisaKevOnly(false);
@@ -586,7 +593,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormContactEmail(prj.contactEmail || '');
     setFormSelectedProducts(prj.productIds || []);
     setFormNotifyEmail(prj.notifyEmail);
-    setFormVersionNotifyEnabled(prj.versionNotifyEnabled !== false);
     setFormCveNotifyEnabled(prj.cveNotifyEnabled !== false);
     setFormNotifyMinCvss(prj.notifyMinCvss || 7.0);
     setFormNotifyCisaKevOnly(prj.notifyCisaKevOnly || false);
@@ -616,7 +622,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       secondaryContacts: [],
       productIds: formSelectedProducts,
       notifyEmail: formNotifyEmail,
-      versionNotifyEnabled: formVersionNotifyEnabled,
       cveNotifyEnabled: formCveNotifyEnabled,
       notifyMinCvss: formNotifyMinCvss,
       notifyCisaKevOnly: formNotifyCisaKevOnly,
@@ -950,11 +955,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     }
   };
 
-  const handleManualProjectNotify = async (prj: Project, kind: 'VERSION' | 'CVE') => {
+  const handleManualProjectNotify = async (prj: Project, kind: 'CVE') => {
     setManualNotifyKind(kind);
     try {
-      const endpoint = kind === 'VERSION' ? 'notify-version-now' : 'notify-cve-now';
-      const res = await fetch(`/api/projects/${prj.id}/${endpoint}`, { method: 'POST' });
+      const res = await fetch(`/api/projects/${prj.id}/notify-cve-now`, { method: 'POST' });
       const data = await res.json();
       alert(data.message || data.error || (res.ok ? 'Teams 通知已送出。' : 'Teams 通知發送失敗。'));
     } catch (err: any) { alert(err?.message || '無法連線至通知服務。'); }
@@ -1098,7 +1102,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     return (
       <div className="space-y-6 animate-fade-in">
         {/* Level 2 Breadcrumb & Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4">
           <div className="space-y-1">
             <div className="flex items-center space-x-2 text-xs text-slate-500">
               <button
@@ -1116,11 +1120,74 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <span className="font-semibold text-slate-900">{prj.name}</span>
             </div>
 
-            <h1 className="text-xl font-extrabold text-slate-900 flex items-center space-x-2 pt-1">
-              <FolderKanban className="w-6 h-6 text-blue-600" />
-              <span>{prj.name} (專案詳細資訊與個別設定)</span>
-            </h1>
+            <div className="flex items-center space-x-2 pt-1">
+              <span className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-200">
+                <FolderKanban className="w-5 h-5" />
+              </span>
+              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                {prj.name} (專案詳細資訊與個別設定)
+              </h1>
+            </div>
           </div>
+
+        {/* Level 2 Sub-Tabs Navigation */}
+        <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 overflow-x-auto no-scrollbar">
+          <button
+            onClick={() => setActiveDetailSubTab('general')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeDetailSubTab === 'general'
+                ? 'bg-white text-blue-700 shadow-2xs border border-blue-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <UserCheck className="w-4 h-4 text-blue-600" />
+            <span>1. 專案基本資訊</span>
+          </button>
+          <button
+            onClick={() => setActiveDetailSubTab('environments')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeDetailSubTab === 'environments'
+                ? 'bg-white text-emerald-700 shadow-2xs border border-emerald-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <Server className="w-4 h-4 text-emerald-600" />
+            <span>2. 部署環境設定 ({(prj.deploymentEnvironments || []).length})</span>
+          </button>
+          <button
+            onClick={() => setActiveDetailSubTab('products')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeDetailSubTab === 'products'
+                ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <Layers className="w-4 h-4 text-indigo-600" />
+            <span>3. 使用產品清單 ({prjRows.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveDetailSubTab('notifications')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeDetailSubTab === 'notifications'
+                ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <Bell className="w-4 h-4 text-amber-600" />
+            <span>4. 通知管道與頻率設定</span>
+          </button>
+          <button
+            onClick={() => setActiveDetailSubTab('vulnerabilities')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeDetailSubTab === 'vulnerabilities'
+                ? 'bg-white text-rose-700 shadow-2xs border border-rose-200 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 text-rose-600" />
+            <span>5. 專案產品弱點列表 ({prjCves.length})</span>
+          </button>
+        </div>
         </div>
 
         {/* Dispatch Result Toast */}
@@ -1197,75 +1264,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <Clock className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-xs font-bold text-emerald-700 truncate pt-1">
-              版本 {getFrequencyLabel(prj.versionNotifyFrequency || 'DAILY').label} / CVE {getFrequencyLabel(prj.cveNotifyFrequency || prj.notifyFrequency).label}
+              CVE {getFrequencyLabel(prj.cveNotifyFrequency || prj.notifyFrequency).label}
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {prj.teamsNotifyEnabled !== false && prj.teamsWebhookUrl ? 'Teams Webhook 已啟用' : 'Teams Webhook 未啟用'} / {prj.notifyEmail && (prj.notifyEmailRecipientIds?.length || 0) > 0 ? `Email 已設定 ${prj.notifyEmailRecipientIds!.length} 位` : 'Email 未設定收件人'}
             </p>
           </div>
-        </div>
-
-        {/* Level 2 Sub-Tabs Navigation */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-1.5 flex items-center space-x-1 overflow-x-auto no-scrollbar shadow-2xs">
-          <button
-            onClick={() => setActiveDetailSubTab('general')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              activeDetailSubTab === 'general'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>1. 專案基本資訊</span>
-          </button>
-
-          <button
-            onClick={() => setActiveDetailSubTab('environments')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              activeDetailSubTab === 'environments'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Server className="w-4 h-4" />
-            <span>2. 部署環境設定 ({(prj.deploymentEnvironments || []).length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveDetailSubTab('products')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              activeDetailSubTab === 'products'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>3. 使用產品清單 ({prjRows.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveDetailSubTab('notifications')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              activeDetailSubTab === 'notifications'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Bell className="w-4 h-4" />
-            <span>4. 通知管道與頻率設定</span>
-          </button>
-
-          <button
-            onClick={() => setActiveDetailSubTab('vulnerabilities')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              activeDetailSubTab === 'vulnerabilities'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4" />
-            <span>5. 專案產品弱點列表 ({prjCves.length})</span>
-          </button>
         </div>
 
         {/* SUB TAB 1: General Info */}
@@ -1480,8 +1484,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     valB = (bindingB?.targetVersion || b.p.currentVersion || '').toLowerCase();
                     break;
                   case 'latestVersion':
-                    valA = (a.p.latestVersion || '').toLowerCase();
-                    valB = (b.p.latestVersion || '').toLowerCase();
+                    valA = versionEvents.filter((ev) => ev.productId === a.p.id && ev.affectedProjects.some((x) => x.projectId === prj.id && (x.environment || '') === (bindingA?.environment || ''))).length;
+                    valB = versionEvents.filter((ev) => ev.productId === b.p.id && ev.affectedProjects.some((x) => x.projectId === prj.id && (x.environment || '') === (bindingB?.environment || ''))).length;
                     break;
                   case 'environment':
                     valA = (bindingA?.environment || '').toLowerCase();
@@ -1541,7 +1545,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       </th>
                       <th className="px-4 py-3">
                         <button onClick={() => toggleProductsSort('latestVersion')} className="flex items-center gap-1 hover:text-blue-700">
-                          <span>最新發行版本</span>
+                          <span>新版本提示</span>
                           {renderProductsSortIcon('latestVersion')}
                         </button>
                       </th>
@@ -1583,7 +1587,58 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                           </td>
 
                           <td className="px-4 py-3.5">
-                            <span className="font-mono text-xs text-slate-600">{p.latestVersion || '尚無資料'}</span>
+                            {(() => {
+                              const same = versionEvents
+                                .filter((ev) => ev.productId === binding.productId && ev.affectedProjects.some((a) => a.projectId === prj.id && (a.environment || '') === (binding.environment || '')))
+                                .sort((x, y) => (x.detectedAt < y.detectedAt ? 1 : -1));
+                              const sameIds = new Set(same.map((s) => s.id));
+                              const otherLines = new Map<string, ProductVersionEvent>();
+                              versionEvents
+                                .filter((ev) => ev.productId === binding.productId && !sameIds.has(ev.id))
+                                .forEach((ev) => {
+                                  const key = ev.versionLine || ev.version;
+                                  const cur = otherLines.get(key);
+                                  if (!cur || ev.detectedAt > cur.detectedAt) otherLines.set(key, ev);
+                                });
+                              const key = scanKey;
+                              const expanded = !!expandedHints[key];
+                              if (same.length === 0) {
+                                return (
+                                  <div className="space-y-1">
+                                    <span className="text-[11px] font-bold text-emerald-600">✓ 已是同版本線最新</span>
+                                    {otherLines.size > 0 && (
+                                      <div className="text-[10px] text-slate-400">
+                                        其他版本線：{[...otherLines.values()].slice(0, 3).map((o) => `${o.version}${o.channel === 'LTS' ? ' (LTS)' : ''}`).join('、')}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              const shown = expanded ? same : same.slice(0, 1);
+                              return (
+                                <div className="space-y-1">
+                                  {shown.map((ev) => (
+                                    <div key={ev.id} className="text-[11px]">
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-bold">有新版本</span>{' '}
+                                      <span className="font-mono font-bold text-blue-700">{ev.version}</span>
+                                    </div>
+                                  ))}
+                                  {same.length > 1 && (
+                                    <button
+                                      onClick={() => setExpandedHints((prev) => ({ ...prev, [key]: !expanded }))}
+                                      className="text-[10px] text-blue-600 font-bold hover:underline"
+                                    >
+                                      {expanded ? '收合' : `另有 ${same.length - 1} 個較新版本`}
+                                    </button>
+                                  )}
+                                  {otherLines.size > 0 && (
+                                    <div className="text-[10px] text-slate-400">
+                                      其他版本線：{[...otherLines.values()].slice(0, 3).map((o) => `${o.version}${o.channel === 'LTS' ? ' (LTS)' : ''}`).join('、')}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           <td className="px-4 py-3.5">
@@ -1667,39 +1722,35 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <span>專案個別通知頻道與發送頻率設定</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                分別設定產品版本與 CVE 通知頻率，並由專案負責人及處理人的 Teams Webhook 接收通報
+                設定 CVE 通知頻率與通報頻道。產品版本更新通知已改由「系統管理 &gt; 產品版本監控」統一發送，可於「產品版本」頁檢視。
               </p>
             </div>
 
             <div className="space-y-6">
               {/* Independent Version / CVE notification schedules */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4">
                 {([
-                  { kind: 'version', title: '產品版本更新通知', enabled: prj.versionNotifyEnabled !== false, frequency: prj.versionNotifyFrequency || 'DAILY', color: 'blue' },
                   { kind: 'cve', title: 'CVE 漏洞通知', enabled: prj.cveNotifyEnabled !== false, frequency: prj.cveNotifyFrequency || prj.notifyFrequency || 'REALTIME', color: 'rose' },
                 ] as const).map((setting) => (
                   <div key={setting.kind} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                        {setting.kind === 'version' ? <RefreshCw className="w-4 h-4 text-blue-600" /> : <ShieldAlert className="w-4 h-4 text-rose-600" />}
+                        <ShieldAlert className="w-4 h-4 text-rose-600" />
                         {setting.title}
                       </span>
                       <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600 cursor-pointer">
                         <span>啟用</span>
                         <span className="relative inline-flex items-center cursor-pointer">
                           <input type="checkbox" checked={setting.enabled} onChange={async (e) => {
-                            const field = setting.kind === 'version' ? 'versionNotifyEnabled' : 'cveNotifyEnabled';
-                            const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: e.target.checked }) });
+                            const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cveNotifyEnabled: e.target.checked }) });
                             if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
                           }} className="sr-only peer" />
-                          <div className={`w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all ${setting.color === 'blue' ? 'peer-checked:bg-blue-600' : 'peer-checked:bg-rose-600'}`}></div>
+                          <div className={`w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600`}></div>
                         </span>
                       </label>
                     </div>
                     <select value={setting.frequency} disabled={!setting.enabled} onChange={async (e) => {
-                      const field = setting.kind === 'version' ? 'versionNotifyFrequency' : 'cveNotifyFrequency';
-                      const nextField = setting.kind === 'version' ? 'versionNotifyNextRunAt' : 'cveNotifyNextRunAt';
-                      const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: e.target.value, [nextField]: new Date().toISOString() }) });
+                      const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cveNotifyFrequency: e.target.value, cveNotifyNextRunAt: new Date().toISOString() }) });
                       if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
                     }} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 disabled:opacity-50">
                       <option value="REALTIME">⚡ 即時</option>
@@ -1709,8 +1760,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       <option value="WEEKLY">📆 每週</option>
                     </select>
                     <div className="text-[10px] text-slate-500 space-y-0.5">
-                      <div>上次執行：{(setting.kind === 'version' ? prj.versionNotifyLastRunAt : prj.cveNotifyLastRunAt) ? new Date((setting.kind === 'version' ? prj.versionNotifyLastRunAt : prj.cveNotifyLastRunAt)!).toLocaleString('zh-TW') : '尚未執行'}</div>
-                      <div>下次執行：{(setting.kind === 'version' ? prj.versionNotifyNextRunAt : prj.cveNotifyNextRunAt) ? new Date((setting.kind === 'version' ? prj.versionNotifyNextRunAt : prj.cveNotifyNextRunAt)!).toLocaleString('zh-TW') : '等待排程計算'}</div>
+                      <div>上次執行：{prj.cveNotifyLastRunAt ? new Date(prj.cveNotifyLastRunAt).toLocaleString('zh-TW') : '尚未執行'}</div>
+                      <div>下次執行：{prj.cveNotifyNextRunAt ? new Date(prj.cveNotifyNextRunAt).toLocaleString('zh-TW') : '等待排程計算'}</div>
                     </div>
                   </div>
                 ))}
@@ -2795,11 +2846,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       {/* Level 1 Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-extrabold text-blue-600 uppercase tracking-wider mb-1">
-            <FolderKanban className="w-4 h-4" />
-            <span>企業資安專案管理系統</span>
+          <div className="flex items-center space-x-2">
+            <span className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-200">
+              <FolderKanban className="w-5 h-5" />
+            </span>
+            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">專案管理 (Project Management)</h1>
           </div>
-          <h1 className="text-xl font-extrabold text-slate-900">專案清單總覽</h1>
           <p className="text-xs text-slate-500 mt-1">
             第一頁展示各專案名稱、負責人、套用產品、通知方式與通知頻率摘要。點選專案名稱即可進入詳細情報與設定。
           </p>

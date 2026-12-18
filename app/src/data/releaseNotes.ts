@@ -9,6 +9,17 @@ export interface ReleaseNote {
 // 每次升版（app/package.json）時，在陣列最前面新增一筆。
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: '0.1.3',
+    date: '2026-12-18',
+    items: [
+      { type: '新增', text: '「產品版本」頁籤：所有人可查看各產品的新版本發布紀錄與受影響專案' },
+      { type: '新增', text: '系統管理新增「產品版本監控」：全域排程、Teams/Email 彙整通知，通知全數失敗時保留 7 天並於下次檢查補發' },
+      { type: '新增', text: '每個產品可設定版本來源（endoflife、GitHub、套件庫、RSS、JSON）或專屬程式（PostgreSQL、Kong），含來源測試與自動建議' },
+      { type: '調整', text: '版本通知由各專案改為系統管理統一監控，專案頁移除版本通知設定' },
+      { type: '調整', text: '系統說明、產品版本、專案管理頁面風格與系統管理一致' },
+    ],
+  },
+  {
     version: '0.1.2',
     date: '2026-12-17',
     items: [

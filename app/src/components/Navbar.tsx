@@ -19,6 +19,7 @@ import {
   UserCircle,
   KeyRound,
   LogOut,
+  History,
 } from 'lucide-react';
 import { AlertNotification, MonitoredProduct } from '../types';
 import type { AuthUser } from '../auth/AuthContext';
@@ -35,6 +36,7 @@ interface NavbarProps {
   onRefreshData: () => Promise<void>;
   user: AuthUser;
   isAdmin: boolean;
+  unseenVersionCount: number;
   onLogout: () => void;
   onChangePassword: () => void;
 }
@@ -51,6 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onRefreshData,
   user,
   isAdmin,
+  unseenVersionCount,
   onLogout,
   onChangePassword,
 }) => {
@@ -74,8 +77,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems: Array<{ id: string; label: string; icon: any; badge?: number | string }> = [
     { id: 'dashboard', label: '總覽儀表板', icon: Activity },
     { id: 'projects', label: '專案管理', icon: FolderKanban },
+    { id: 'version-feed', label: '產品版本', icon: History },
     ...(isAdmin ? [{ id: 'system-management', label: '系統管理', icon: Settings }] : []),
-    { id: 'documentation', label: '系統說明與專業名詞', icon: BookOpen },
+    { id: 'documentation', label: '系統說明', icon: BookOpen },
   ];
 
   return (
@@ -288,6 +292,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
                 <span>{item.label}</span>
+                {item.id === 'version-feed' && unseenVersionCount > 0 && (
+                  <span className="ml-1 px-1.5 text-[10px] font-extrabold rounded-full bg-rose-500 text-white">
+                    {unseenVersionCount}
+                  </span>
+                )}
                 {item.badge !== undefined && (
                   <span
                     className={`ml-1 px-1.5 py-0.2 text-[10px] font-extrabold rounded-full ${

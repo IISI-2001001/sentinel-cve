@@ -148,89 +148,64 @@ export const Documentation: React.FC = () => {
       item.detail.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const docTabs = [
+    { id: 'releases', label: '版本更新內容', title: '版本更新內容 (Release Notes)', desc: '依版本列出新增、調整與修正項目。', icon: Sparkles, active: 'text-blue-700 border-blue-200', iconCls: 'text-blue-600' },
+    { id: 'glossary', label: '專業名詞解釋', title: '專業名詞解釋 (Glossary)', desc: 'CVE、CPE、CVSS、KEV、EPSS、SLA 與 Ticket 名詞繁體中文對照。', icon: BookOpen, active: 'text-indigo-700 border-indigo-200', iconCls: 'text-indigo-600' },
+    { id: 'sources', label: '資料來源與弱點查找', title: '資料來源與弱點查找 (Data Sources)', desc: 'NVD、CISA KEV、OSV、EPSS 權威資料來源與弱點查找方式。', icon: Database, active: 'text-emerald-700 border-emerald-200', iconCls: 'text-emerald-600' },
+    { id: 'sop', label: '系統頁面與模組 SOP', title: '系統頁面與模組 SOP', desc: '各頁面與模組的操作說明與標準作業流程。', icon: Settings, active: 'text-teal-700 border-teal-200', iconCls: 'text-teal-600' },
+    { id: 'workflow', label: '通知與處置流程', title: '通知與處置流程 (Workflow)', desc: '通知條件、工單狀態流程與處置步驟。', icon: Bell, active: 'text-amber-700 border-amber-200', iconCls: 'text-amber-600' },
+    { id: 'faq', label: '常見問答 FAQ', title: '常見問答 (FAQ)', desc: '常見操作與通知問題的解答。', icon: HelpCircle, active: 'text-rose-700 border-rose-200', iconCls: 'text-rose-600' },
+  ] as const;
+  const currentTab = docTabs.find((x) => x.id === activeTab) || docTabs[0];
+
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto">
-      {/* Top Banner */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4">
         <div>
           <div className="flex items-center space-x-2">
             <span className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-200">
               <BookOpen className="w-5 h-5" />
             </span>
             <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
-              系統說明與專業名詞手冊 (System Documentation & Glossary)
+              系統說明 (System Documentation)
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            依目前系統實際邏輯整理的資安名詞、資料來源、操作 SOP、通知與工單狀態流程及 FAQ。
+            依目前系統實際邏輯整理的版本更新、資安名詞、資料來源、操作 SOP、通知與工單狀態流程及 FAQ。
           </p>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('releases')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'releases'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            🆕 版本更新內容
-          </button>
-          <button
-            onClick={() => setActiveTab('glossary')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'glossary'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            📚 專業名詞解釋
-          </button>
-          <button
-            onClick={() => setActiveTab('sources')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'sources'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            🌐 資料來源與弱點查找
-          </button>
-          <button
-            onClick={() => setActiveTab('sop')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'sop'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            🛠️ 系統頁面與模組 SOP
-          </button>
-          <button
-            onClick={() => setActiveTab('workflow')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'workflow'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            🔄 通知與處置流程
-          </button>
-          <button
-            onClick={() => setActiveTab('faq')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              activeTab === 'faq'
-                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            ❓ 常見問答 FAQ
-          </button>
+        {/* Sub-Tab Navigation Bar */}
+        <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 overflow-x-auto no-scrollbar">
+          {docTabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  activeTab === tab.id
+                    ? `bg-white ${tab.active} shadow-2xs border font-extrabold`
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${tab.iconCls}`} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-6">
+        <div className="border-b border-slate-100 pb-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+            {React.createElement(currentTab.icon, { className: `w-5 h-5 ${currentTab.iconCls}` })}
+            <span>{currentTab.title}</span>
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">{currentTab.desc}</p>
+        </div>
       {/* View 0: Release Notes */}
       {activeTab === 'releases' && (
         <div className="space-y-5">
@@ -762,7 +737,7 @@ export const Documentation: React.FC = () => {
                 <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                   04
                 </span>
-                <h3 className="text-sm font-bold text-slate-900">系統說明與專業名詞 (System Documentation)</h3>
+                <h3 className="text-sm font-bold text-slate-900">系統說明 (System Documentation)</h3>
               </div>
               <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
                 <li><strong>版本更新內容：</strong>依版本列出每次升版新增、調整與修正的項目。</li>
@@ -836,7 +811,7 @@ export const Documentation: React.FC = () => {
               <span>自動化設定控制集中管理</span>
             </div>
             <p>
-              「系統管理」負責掃描排程、產品管理與稽核日誌；Teams Webhook、CVSS/KEV 條件及版本/CVE 通知頻率均由各專案獨立管理。
+              「系統管理」負責掃描排程、產品管理、產品版本監控（全域 Teams／Email，每個產品可設定版本來源：endoflife.date、GitHub、套件庫、RSS、JSON 或專屬程式，未設定者不檢查；結果見頂部「產品版本」頁）與稽核日誌；Teams Webhook、CVSS/KEV 條件及 CVE 通知頻率由各專案獨立管理。
             </p>
           </div>
         </div>
@@ -859,7 +834,7 @@ export const Documentation: React.FC = () => {
                 <span>系統目前有哪些主要的頂部功能選單？</span>
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed pl-5">
-                系統為 4 大主要頁面：<strong>「總覽儀表板」</strong>、<strong>「專案管理」</strong>、<strong>「系統管理」</strong>（排程/產品管理/日誌）與<strong>「系統說明與專業名詞」</strong>。專案 Webhook 與通知條件請在「專案管理」設定。
+                系統為 4 大主要頁面：<strong>「總覽儀表板」</strong>、<strong>「專案管理」</strong>、<strong>「系統管理」</strong>（排程/產品管理/日誌）與<strong>「系統說明」</strong>。專案 Webhook 與通知條件請在「專案管理」設定。
               </p>
             </div>
 
@@ -899,12 +874,13 @@ export const Documentation: React.FC = () => {
                 <span>為何 Microsoft Teams 沒有收到通知？</span>
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed pl-5">
-                請進入該專案的「通知與頻率」頁籤，確認負責人或處理人 Teams Webhook 已設定並通過測試。再檢查版本/CVE 開關、頻率、CVSS 門檻與 KEV-only 條件。自動通知會去重；無變化時不重送，可使用頁籤上的「手動發送」驗證。已結案項目不會再通知。
+                請進入該專案的「通知與頻率」頁籤，確認負責人或處理人 Teams Webhook 已設定並通過測試。再檢查 CVE 開關、頻率、CVSS 門檻與 KEV-only 條件。產品新版本通知則由管理員於「系統管理 &gt; 產品版本監控」設定全域 Teams／Email 收件人。自動通知會去重；無變化時不重送，可使用頁籤上的「手動發送」驗證。已結案項目不會再通知。
               </p>
             </div>
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

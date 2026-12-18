@@ -26,4 +26,5 @@ public class AppState {
     public ScheduleConfig scheduleConfig = new ScheduleConfig();
     public TeamsNotificationConfig teamsConfig = new TeamsNotificationConfig();
     public NvdApiConfig nvdApiConfig = new NvdApiConfig();
+    public VersionMonitorConfig versionMonitorConfig = new VersionMonitorConfig();
 }

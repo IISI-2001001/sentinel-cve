@@ -22,16 +22,18 @@ public class SchedulerService {
     private final AlertRuleEngineService alertRuleEngineService;
     private final ProjectDigestService projectDigestService;
     private final CpeCacheService cpeCacheService;
+    private final ProductVersionMonitorService productVersionMonitorService;
 
     public SchedulerService(AppState state, LogService logService, ScanService scanService,
                              AlertRuleEngineService alertRuleEngineService, ProjectDigestService projectDigestService,
-                             CpeCacheService cpeCacheService) {
+                             CpeCacheService cpeCacheService, ProductVersionMonitorService productVersionMonitorService) {
         this.state = state;
         this.logService = logService;
         this.scanService = scanService;
         this.alertRuleEngineService = alertRuleEngineService;
         this.projectDigestService = projectDigestService;
         this.cpeCacheService = cpeCacheService;
+        this.productVersionMonitorService = productVersionMonitorService;
     }
 
     @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
@@ -43,27 +45,19 @@ public class SchedulerService {
             projectsSnapshot = List.copyOf(state.projects);
         }
         for (Project project : projectsSnapshot) {
-            if (!Boolean.FALSE.equals(project.getVersionNotifyEnabled())) {
-                long next = project.getVersionNotifyNextRunAt() != null ? Instant.parse(project.getVersionNotifyNextRunAt()).toEpochMilli() : 0;
-                if (next == 0 || now >= next) {
-                    try {
-                        projectDigestService.dispatchProjectDigest(project, "VERSION", false);
-                    } catch (Exception err) {
-                        logService.addLog("WEBHOOK_DISPATCH", "ERROR", "[版本排程通知失敗] " + project.getName() + ": " + safeMessage(err), project.getName());
-                    }
-                }
-            }
             if (!Boolean.FALSE.equals(project.getCveNotifyEnabled())) {
                 long next = project.getCveNotifyNextRunAt() != null ? Instant.parse(project.getCveNotifyNextRunAt()).toEpochMilli() : 0;
                 if (next == 0 || now >= next) {
                     try {
-                        projectDigestService.dispatchProjectDigest(project, "CVE", false);
+                        projectDigestService.dispatchProjectDigest(project, false);
                     } catch (Exception err) {
                         logService.addLog("WEBHOOK_DISPATCH", "ERROR", "[CVE 排程通知失敗] " + project.getName() + ": " + safeMessage(err), project.getName());
                     }
                 }
             }
         }
+
+        productVersionMonitorService.runIfDue();
 
         boolean scheduleEnabled;
         String nextRunAt;

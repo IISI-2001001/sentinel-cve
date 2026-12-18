@@ -236,6 +236,11 @@ public class ProductProviderService {
         java.util.Map.entry("ubuntu", "ubuntu")
     );
 
+    /** endoflife.date slug of a catalog product name, or null when not covered. */
+    public static String eolSlugFor(String productName) {
+        return productName == null ? null : EOL_PRODUCT_SLUGS.get(productName.toLowerCase(Locale.ROOT));
+    }
+
     private static boolean stableVersion(String value) {
         return !Pattern.compile("(?:alpha|beta|preview|pre|rc|snapshot|nightly)", Pattern.CASE_INSENSITIVE).matcher(value).find();
     }
@@ -263,6 +268,24 @@ public class ProductProviderService {
         result.setConfidence("MEDIUM");
         result.setCheckedAt(checkedAt);
         return result;
+    }
+
+    /** One tracked version line of a product (e.g. Kong 3.10 LTS) and its newest release. */
+    public record VersionEntry(String version, String versionLine, String channel, String releaseDate, String sourceUrl) {
+    }
+
+    /** Version line of a version string: major.minor (e.g. 3.10.0.5 -> 3.10). */
+    public static String lineOf(String version) {
+        Matcher m = Pattern.compile("^v?(\\d+)(?:\\.(\\d+))?").matcher(version == null ? "" : version.trim());
+        if (!m.find()) return version == null ? "" : version;
+        return m.group(2) != null ? m.group(1) + "." + m.group(2) : m.group(1);
+    }
+
+    /** True when {@code version} belongs to the version line {@code line} (3.10.0.2 is in 3.10, 16.4 is in 16). */
+    public static boolean inLine(String version, String line) {
+        if (version == null || line == null || line.isBlank()) return false;
+        String v = version.trim().replaceFirst("(?i)^v", "");
+        return v.equals(line) || v.startsWith(line + ".");
     }
 
     public VersionResult getLatestVersion(MonitoredProduct product) throws Exception {

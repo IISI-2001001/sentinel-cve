@@ -137,8 +137,85 @@ public class PersistenceRepository {
               expires_at TIMESTAMPTZ NOT NULL,
               used BOOLEAN NOT NULL DEFAULT FALSE
             );
+            CREATE TABLE IF NOT EXISTS product_version_events (
+              id TEXT PRIMARY KEY,
+              product_id TEXT NOT NULL,
+              product_name TEXT NOT NULL,
+              version TEXT NOT NULL,
+              version_line TEXT,
+              channel TEXT,
+              release_date TEXT,
+              detected_at TIMESTAMPTZ NOT NULL,
+              source_url TEXT,
+              baseline BOOLEAN NOT NULL DEFAULT FALSE,
+              notified_at TIMESTAMPTZ,
+              UNIQUE (product_id, version)
+            );
+            CREATE INDEX IF NOT EXISTS idx_pve_detected_at ON product_version_events (detected_at DESC);
             """);
         migrateProjectManagersToUsers();
+    }
+
+    // --- Product version release feed (product_version_events) ---
+
+    private static final String PVE_COLUMNS = "id, product_id, product_name, version, version_line, channel, release_date, detected_at, source_url, baseline, notified_at";
+
+    private RowMapper<ProductVersionEvent> versionEventMapper() {
+        return (rs, rowNum) -> {
+            ProductVersionEvent e = new ProductVersionEvent();
+            e.setId(rs.getString("id"));
+            e.setProductId(rs.getString("product_id"));
+            e.setProductName(rs.getString("product_name"));
+            e.setVersion(rs.getString("version"));
+            e.setVersionLine(rs.getString("version_line"));
+            e.setChannel(rs.getString("channel"));
+            e.setReleaseDate(rs.getString("release_date"));
+            e.setDetectedAt(rs.getTimestamp("detected_at").toInstant().toString());
+            e.setSourceUrl(rs.getString("source_url"));
+            e.setBaseline(rs.getBoolean("baseline"));
+            java.sql.Timestamp notified = rs.getTimestamp("notified_at");
+            e.setNotifiedAt(notified != null ? notified.toInstant().toString() : null);
+            return e;
+        };
+    }
+
+    /** Inserts the event unless (product_id, version) already exists. Returns true when a new row was created. */
+    public boolean insertVersionEventIfAbsent(ProductVersionEvent e) {
+        int rows = jdbc.update("""
+            INSERT INTO product_version_events (id, product_id, product_name, version, version_line, channel, release_date, detected_at, source_url, baseline)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?::timestamptz, ?, ?)
+            ON CONFLICT (product_id, version) DO NOTHING
+            """, e.getId(), e.getProductId(), e.getProductName(), e.getVersion(), e.getVersionLine(), e.getChannel(),
+            e.getReleaseDate(), e.getDetectedAt(), e.getSourceUrl(), e.isBaseline());
+        return rows > 0;
+    }
+
+    public int countVersionEventsForProduct(String productId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM product_version_events WHERE product_id = ?", Integer.class, productId);
+        return n != null ? n : 0;
+    }
+
+    public java.util.Set<String> listVersionsForProduct(String productId) {
+        return new java.util.HashSet<>(jdbc.queryForList("SELECT version FROM product_version_events WHERE product_id = ?", String.class, productId));
+    }
+
+    public List<ProductVersionEvent> listVersionEvents(int limit) {
+        return jdbc.query("SELECT " + PVE_COLUMNS + " FROM product_version_events ORDER BY detected_at DESC, product_name ASC, version DESC LIMIT ?",
+            versionEventMapper(), limit);
+    }
+
+    public List<ProductVersionEvent> listVersionEventsByIds(List<String> ids) {
+        List<ProductVersionEvent> out = new java.util.ArrayList<>();
+        for (String id : ids) {
+            out.addAll(jdbc.query("SELECT " + PVE_COLUMNS + " FROM product_version_events WHERE id = ?", versionEventMapper(), id));
+        }
+        return out;
+    }
+
+    public void markVersionEventsNotified(List<String> ids) {
+        for (String id : ids) {
+            jdbc.update("UPDATE product_version_events SET notified_at = now() WHERE id = ?", id);
+        }
     }
 
     /** One-time copy of the legacy project_managers rows into users, preserving ids (projects reference them). */
@@ -345,6 +422,7 @@ public class PersistenceRepository {
             jdbc.update("INSERT INTO app_config (key, value) VALUES (?, ?)", "scheduleConfig", json(state.scheduleConfig));
             jdbc.update("INSERT INTO app_config (key, value) VALUES (?, ?)", "teamsConfig", json(state.teamsConfig));
             jdbc.update("INSERT INTO app_config (key, value) VALUES (?, ?)", "nvdApiConfig", json(state.nvdApiConfig));
+            jdbc.update("INSERT INTO app_config (key, value) VALUES (?, ?)", "versionMonitorConfig", json(state.versionMonitorConfig));
         });
     }
 
@@ -377,6 +455,7 @@ public class PersistenceRepository {
         ScheduleConfig scheduleConfig = loadConfig("scheduleConfig", ScheduleConfig.class);
         TeamsNotificationConfig teamsConfig = loadConfig("teamsConfig", TeamsNotificationConfig.class);
         NvdApiConfig nvdApiConfig = loadConfig("nvdApiConfig", NvdApiConfig.class);
+        VersionMonitorConfig versionMonitorConfig = loadConfig("versionMonitorConfig", VersionMonitorConfig.class);
 
         boolean hasAnyPersistedData = !products.isEmpty() || !cves.isEmpty() || !rules.isEmpty()
             || !notifications.isEmpty() || !webhooks.isEmpty() || !logs.isEmpty() || !projects.isEmpty()
@@ -399,6 +478,7 @@ public class PersistenceRepository {
         if (scheduleConfig != null) state.scheduleConfig = scheduleConfig;
         if (teamsConfig != null) state.teamsConfig = teamsConfig;
         if (nvdApiConfig != null) state.nvdApiConfig = nvdApiConfig;
+        if (versionMonitorConfig != null) state.versionMonitorConfig = versionMonitorConfig;
         return true;
     }
 

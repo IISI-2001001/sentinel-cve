@@ -14,6 +14,11 @@ import java.util.Properties;
 public class MailService {
 
     public void sendMail(EmailNotificationConfig config, String to, String subject, String text) throws Exception {
+        sendMail(config, to, subject, text, null);
+    }
+
+    /** Sends a multipart/alternative message (plain text + HTML) when {@code html} is non-null. */
+    public void sendMail(EmailNotificationConfig config, String to, String subject, String text, String html) throws Exception {
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(config.getSmtpServer());
         sender.setPort(config.getSmtpPort());
@@ -34,12 +39,13 @@ public class MailService {
         }
 
         MimeMessage message = sender.createMimeMessage();
-        var helper = new org.springframework.mail.javamail.MimeMessageHelper(message, false, "UTF-8");
+        var helper = new org.springframework.mail.javamail.MimeMessageHelper(message, html != null, "UTF-8");
         String fromName = config.getSenderName() != null && !config.getSenderName().isBlank() ? config.getSenderName() : "SentinelCVE";
         helper.setFrom(config.getSenderEmail(), fromName);
         helper.setTo(to);
         helper.setSubject(subject);
-        helper.setText(text, false);
+        if (html != null) helper.setText(text, html);
+        else helper.setText(text, false);
 
         sender.send(message);
     }

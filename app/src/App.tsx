@@ -4,6 +4,7 @@ import { Dashboard } from './components/Dashboard';
 import { ProjectManager } from './components/ProjectManager';
 import { SystemManager } from './components/SystemManager';
 import { Documentation } from './components/Documentation';
+import { VersionFeed, VERSION_FEED_SEEN_KEY } from './components/VersionFeed';
 import { LoginPage, ResetPasswordPage } from './components/LoginPage';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { AuthProvider, useAuth } from './auth/AuthContext';
@@ -17,6 +18,7 @@ import {
   ScanLog,
   Project,
   EmailNotificationConfig,
+  ProductVersionEvent,
 } from './types';
 
 const EMPTY_EMAIL_CONFIG: EmailNotificationConfig = {
@@ -68,7 +70,7 @@ function MainApp() {
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [systemSubTab, setSystemSubTab] = useState<
-    'schedule' | 'teams-notification' | 'logs' | 'email-smtp' | 'cpe-management'
+    'schedule' | 'teams-notification' | 'logs' | 'email-smtp' | 'cpe-management' | 'version-monitor'
   >('schedule');
 
   const [products, setProducts] = useState<MonitoredProduct[]>([]);
@@ -79,6 +81,12 @@ function MainApp() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookConfig[]>([]);
   const [logs, setLogs] = useState<ScanLog[]>([]);
+  const [versionEvents, setVersionEvents] = useState<ProductVersionEvent[]>([]);
+  const [versionLastRunAt, setVersionLastRunAt] = useState<string | undefined>();
+  const [feedSeenAt, setFeedSeenAt] = useState<number>(() => Number(localStorage.getItem(VERSION_FEED_SEEN_KEY) || 0));
+  const unseenVersionCount = versionEvents.filter(
+    (e) => !e.baseline && new Date(e.detectedAt).getTime() > feedSeenAt,
+  ).length;
 
   const [selectedCveId, setSelectedCveId] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
@@ -123,6 +131,15 @@ function MainApp() {
       if (Array.isArray(resRule)) setRules(resRule);
       if (Array.isArray(resWh)) setWebhooks(resWh);
       if (Array.isArray(resLogs)) setLogs(resLogs);
+      try {
+        const ev = await fetchJson('/api/version-events');
+        if (ev && Array.isArray(ev.events)) {
+          setVersionEvents(ev.events);
+          setVersionLastRunAt(ev.lastRunAt || undefined);
+        }
+      } catch (e) {
+        console.warn('Failed to load version events:', e);
+      }
       setDbConnected(true);
     } catch (err) {
       console.warn('Backend API connection failed:', err);
@@ -189,6 +206,7 @@ function MainApp() {
           onRefreshData={reloadServerData}
           user={user!}
           isAdmin={isAdmin}
+          unseenVersionCount={unseenVersionCount}
           onLogout={logout}
           onChangePassword={() => setShowChangePassword(true)}
         />
@@ -257,6 +275,19 @@ function MainApp() {
               onRefreshData={reloadServerData}
               onSelectCve={(cveId) => setSelectedCveId(cveId)}
               defaultSubTab={systemSubTab}
+            />
+          )}
+
+          {activeTab === 'version-feed' && (
+            <VersionFeed
+              events={versionEvents}
+              lastRunAt={versionLastRunAt}
+              isAdmin={isAdmin}
+              onGoSystem={() => {
+                setSystemSubTab('version-monitor');
+                setActiveTab('system-management');
+              }}
+              onVisited={() => setFeedSeenAt(Date.now())}
             />
           )}
 

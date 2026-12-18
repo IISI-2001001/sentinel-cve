@@ -202,17 +202,21 @@ Rule 必須啟用，且需符合：
 | `DAILY` | 24 小時 |
 | `WEEKLY` | 7 天 |
 
-`versionNotifyNextRunAt` 與 `cveNotifyNextRunAt` 為獨立時鐘。前端變更頻率時將 next run 設為當下，使背景 worker 在下一個 30 秒檢查點生效。
+`cveNotifyNextRunAt` 為 CVE 通知時鐘（產品版本通知已移至全域監控，見 §8.2）。前端變更頻率時將 next run 設為當下，使背景 worker 在下一個 30 秒檢查點生效。
 
-### 8.2 版本通知判斷
+### 8.2 產品版本監控（全域）
 
-1. 取得專案綁定產品。
-2. 首次、資料超過 15 分鐘或手動強制發送時，先執行官方版本 Provider。
-3. 篩選 `hasUpdateAvailable=true`。
-4. 排除已有 `CLOSED` 版本工單的產品。
-5. 以 `product.id + latestSecureVersion` 排序組成 signature。
-6. 自動通知若 signature 無變化，只更新上/下次執行時間，不重送。
-7. 手動通知 `force=true`，會重查來源並略過去重，但仍排除已結案項目。
+產品版本通知不再屬於專案；由 `ProductVersionMonitorService` 全域統一監控，`SchedulerService.tick()` 每輪呼叫 `runIfDue()`。
+
+1. 設定存於 `AppState.versionMonitorConfig`（`app_config` key `versionMonitorConfig`）：啟用、頻率（≥15 分鐘）、全域 Teams Webhook、Email 收件人（`project_managers.id`）、上/下次執行時間、各產品啟停覆寫與最後檢查/錯誤。
+2. 受監控產品 = 產品目錄（`product_cpe_cache`，即「產品管理」中的所有產品）預設全部監控，管理者可在「產品版本監控」逐一停用。
+3. 版本來源採可插拔設計（`versionsource` 套件）：每個產品在 `VersionMonitorConfig.productSources` 存一筆 `{type, params}`，由 `VersionSourceRegistry` 分派。通用 adapter（UI 設定，無需改程式）：`endoflife`（slug）、`github`（repository/tagPattern/ltsLines）、`registry`（npm/pypi/maven/nuget/dockerhub）、`feed`（RSS/Atom）、`json`（URL + 簡易 JSONPath + 版本正規式）。特例產品以「專屬程式」處理：新增一支實作 `CustomVersionSource` 的 `@Component`（`id/label/description/fetch`），可選擇同時實作 `VersionSourceRegistry.ProductMatcher` 作為符合產品名稱時的預設來源；註冊後自動出現在 UI「專屬程式」下拉（範例：`PostgreSqlReleasesSource`；`KongChangelogSource` 使用 jsoup 解析 Kong 版本支援政策頁取得 LTS minor 清單，再取 changelog 各 LTS 線最新 patch，LTS 解析失敗沿用記憶體快取、無快取則拋錯中止，行為移植自舊 `kong-changelog-monitor`；差異：不再保存整份 changelog 快照，改以事件表偵測新版本）。未明確設定時，依 `defaultConfigFor`：endoflife.date 內建對照 → 專屬程式 matcher → 否則「未設定來源」（不檢查、不算錯誤）。
+3a. 「自動建議來源」（`POST /products/{id}/suggest`）以 endoflife.date 名稱比對與 GitHub 搜尋探測，僅回傳實際可抓取者，須管理者確認後才套用；「測試來源」（`POST /source/test`）即時預覽、不寫入。變更來源後該產品下一輪視為重新建立基準（不通知）。
+3b. 防誤判 guard：結果為空、單輪新增版本數超過 `maxNew`（預設 20）、或最新主版本號低於已知最大主版本，該輪中止並記錄錯誤，不寫事件、不通知。
+3c. 補發：通知管道已設定但全數送出失敗時，事件 id 記入 `VersionMonitorConfig.pendingNotifyEventIds`，下一輪（含手動檢查）連同新事件一併補發，成功後移除；只保留 7 天內、尚未 `notifiedAt` 的事件。未設定任何管道時不會進入補發佇列。
+4. 每個新版本寫入 `product_version_events`（唯一鍵 `(product_id, version)` 即去重）。首次監控某產品寫入的是 `baseline=true` 事件，不通知。
+5. 本輪新事件彙整為一封 Email（HTML + 純文字 multipart，含各產品版本表與「影響專案」表，不設筆數上限）與分段的 Teams MessageCard；影響專案＝同版本線且 `targetVersion` 落後的綁定。
+6. 所有登入者可用 `GET /api/version-events` 查看事件（前端「產品版本」頁）；設定與手動檢查位於 `/api/system/version-monitor/**`（僅 SUPERADMIN）。
 
 ### 8.3 CVE 通知判斷
 
@@ -276,7 +280,8 @@ Rule 必須啟用，且需符合：
 | Products | `GET /api/products`（唯讀；目前無新增/編輯/刪除 API，資料完全來自資料庫既有內容或 `SEED_DEMO_DATA` 種子） |
 | CVE | `GET /api/cves`, `GET /api/cves/search`, `POST /api/cves/scan` |
 | Projects | `GET/POST /api/projects`, `PUT/DELETE /api/projects/:id` |
-| Project Teams | `POST /api/projects/:id/notify-teams-test`, `notify-version-now`, `notify-cve-now` |
+| Project Teams | `POST /api/projects/:id/notify-teams-test`, `notify-cve-now` |
+| 版本監控 | `GET /api/version-events`（所有登入者）；`GET/PUT /api/system/version-monitor/config`, `GET /api/system/version-monitor/products`, `PUT /api/system/version-monitor/products/:id`, `POST /api/system/version-monitor/check-all`, `POST /api/system/version-monitor/products/:id/check`, `POST /api/system/version-monitor/teams-test`, `GET /api/system/version-monitor/sources/meta`, `PUT/DELETE /api/system/version-monitor/products/:id/source`, `POST /api/system/version-monitor/source/test`, `POST /api/system/version-monitor/products/:id/suggest`（SUPERADMIN） |
 | Tickets | `GET/POST /api/tickets`, `GET/PUT/DELETE /api/tickets/:id`, `POST /api/tickets/:id/email` |
 | Scheduler | `GET/PUT /api/schedule/config`, `POST /api/schedule/run-now`（含 CPE 自動更新排程設定） |
 | Alerts/rules | `/api/alerts*`, `/api/rules*`, `/api/webhooks*` |
@@ -400,12 +405,12 @@ EC2/VM 部署時，除了容器 healthy，還要檢查 Security Group/firewall �
 - **原廠 HTML/API**：Python 使用官方 JSON API；其他 vendor Adapter 多數抓取 HTML 後用正規表示式解析。只要上游文案、語系或 DOM 改變，就可能回報「尚無可靠解析規則」，不會把當前版本假裝成最新版。
 - **NVD**：以完整 CPE（將 template 的 version 欄替換為產品目前版本）呼叫 CVE 2.0 API，並加上 `isVulnerable`。若有 `NVD_API_KEY` 則帶入 request header。查詢結果以 `NVD_CPE_APPLICABILITY`、`HIGH` match confidence 記錄。
 - **OSV**：只有產品具 PURL，或 ecosystem 為 npm/PyPI 且有 packageName 時才查詢。以上表中 Apache Airflow 為例，具 PyPI identity。OSV 與 NVD 同時命中同一 CVE 時以 CVE ID 合併資料來源。
-- **目前版本是必要輸入**：版本通知是比較 `currentVersion` 與 `latestSecureVersion`；CVE 查詢也要把 `currentVersion` 放進 CPE/PURL。沒有目前版本時，結果不能代表該實例的實際風險。
+- **目前版本是必要輸入**：版本通知是比較 `currentVersion` 與各版本線最新版；CVE 查詢也要把 `currentVersion` 放進 CPE/PURL。沒有目前版本時，結果不能代表該實例的實際風險。
 - **`latestSecureVersion` 的語意限制**：目前 Provider 將「最新穩定版本」同時填入 `latestVersion` 與 `latestSecureVersion`，尚未逐項證明它是特定主線、LTS 或 backport 政策下的最低安全修補版。
 
 ### 15.3 維護時的完整性檢查
 
-產品來源變更後，後端已無全域「檢查所有產品最新版本」的獨立端點（舊 `/api/product-catalog/check-all-versions` 已隨 `ProductCatalogController` 移除）。目前驗證方式為：對綁定該產品的專案呼叫 `POST /api/projects/:id/notify-version-now`（`force=true`，見 §8.2 第 7 點）觸發 `ProjectDigestService` 重新執行 `ProductProviderService.getLatestVersion()`，再檢查回傳/日誌中的 `success`、`sourceUrl`、`confidence`、解析版本及失敗原因。CVE 部分則需使用具代表性的目前版本逐項呼叫 `POST /api/cves/scan`，不能只用「API 沒拋錯」判定正確；零筆結果可能是真正無漏洞，也可能是 CPE 版本、產品名稱或上游資料涵蓋不足。
+產品來源變更後，後端已無全域「檢查所有產品最新版本」的獨立端點（舊 `/api/product-catalog/check-all-versions` 已隨 `ProductCatalogController` 移除）。目前驗證方式為：在「系統管理 > 產品版本監控」對該產品按「手動檢查」（`POST /api/system/version-monitor/products/:id/check`）觸發 `ProductVersionMonitorService` 重新執行 `ProductProviderService.getVersionLines()`，再檢查「產品版本」事件與系統日誌中的版本、`sourceUrl` 及失敗原因。CVE 部分則需使用具代表性的目前版本逐項呼叫 `POST /api/cves/scan`，不能只用「API 沒拋錯」判定正確；零筆結果可能是真正無漏洞，也可能是 CPE 版本、產品名稱或上游資料涵蓋不足。
 
 ## 16. 新增產品 Adapter 清單
 
@@ -413,4 +418,4 @@ EC2/VM 部署時，除了容器 healthy，還要檢查 Security Group/firewall �
 2. 在 `provider/ProductProviderService.getLatestVersion()`（或其呼叫的 `getVendorVersion()`/`getEndOfLifeVersion()`）新增/調整 adapter，依產品名稱判斷分流，排除預覽版並回傳 `sourceUrl`、`confidence`、`checkedAt`。
 3. 若需要 CPE 對照，透過「系統管理與設定中心 → 產品管理」（`CpeManager.tsx` / `/api/cpe-cache/refresh`）觸發 NVD 查詢並存入快取；若有 ecosystem/package identity，於 `MonitoredProduct` 記錄上設定供 OSV 查詢使用。
 4. 測試當前版、最新版、失敗情境、rate limit 與通知 signature。
-5. 依 §15.3 方式（`notify-version-now` + `force=true`、`POST /api/cves/scan`）逐項驗證，不可只以 UI 顯示作為通過標準。
+5. 依 §15.3 方式（產品版本監控「手動檢查」、`POST /api/cves/scan`）逐項驗證，不可只以 UI 顯示作為通過標準。
