@@ -47,9 +47,9 @@ Spring Boot app（`java-backend/` / `sentinel-cve-server.jar`）
 | `src/components/Navbar.tsx` | 頂部導覽、掃描快捷鍵、未讀警報與 CVE 開啟。 |
 | `src/components/Dashboard.tsx` | 總覽 KPI（含由專案管理頁移入的「專案管理總覽指標」4 張卡片）、弱點分佈、重點產品狀態、最新 CVE/Alert feed。無法連上資料庫時顯示連線失敗提示 banner。 |
 | `src/components/ProjectManager.tsx` | 專案 CRUD、產品綁定（含各專案自維護的部署環境清單）、版本矩陣、CVE 清單、獨立通知頻率、Teams Webhook、手動通知、工單生命週期與結案區。 |
-| `src/components/SystemManager.tsx` | 系統管理與設定中心：全域掃描排程、CPE 對照管理、組織與使用者管理（部門/使用者）、NVD API Key、資料庫連線設定、稽核日誌。Teams Webhook 正式流程不在此設定，而在各專案設定。 |
+| `src/components/SystemManager.tsx` | 系統管理與設定中心：全域掃描排程、CPE 對照管理、使用者管理（部門/使用者）、NVD API Key、資料庫連線設定、稽核日誌。Teams Webhook 正式流程不在此設定，而在各專案設定。 |
 | `src/components/CpeManager.tsx` | 「產品管理」分頁：檢視/手動編輯/刪除 `product_cpe_cache` 快取項目，並可對單一產品或全部項目觸發 NVD CPE 重新查詢。 |
-| `src/components/OrgDirectoryManager.tsx` | 組織與使用者管理：維護部門與使用者（含登入帳號），供專案綁定使用。（部署環境清單不在此維護，改於各專案自身頁面內管理，見下方 §5.2 末段。） |
+| `src/components/OrgDirectoryManager.tsx` | 使用者管理：維護部門與使用者（含登入帳號），供專案綁定使用。（部署環境清單不在此維護，改於各專案自身頁面內管理，見下方 §5.2 末段。） |
 | `src/components/NvdApiKeyManager.tsx` | NVD API Key 管理：設定/測試 `NVD_API_KEY`，提升 NVD CVE/CPE 查詢速率限制。 |
 | `src/components/DbConnectionManager.tsx` | 資料庫連線管理：於 UI 中設定/測試 PostgreSQL 連線字串，寫入 `java-backend/config/db.properties`，套用需重啟後端。 |
 | `src/components/SystemLogs.tsx` | 稽核日誌顯示、狀態與類型篩選。 |
@@ -210,7 +210,7 @@ Rule 必須啟用，且需符合：
 
 1. 設定存於 `AppState.versionMonitorConfig`（`app_config` key `versionMonitorConfig`）：啟用、頻率（≥15 分鐘）、全域 Teams Webhook、Email 收件人（`project_managers.id`）、上/下次執行時間、各產品啟停覆寫與最後檢查/錯誤。
 2. 受監控產品 = 產品目錄（`product_cpe_cache`，即「產品管理」中的所有產品）預設全部監控，管理者可在「產品版本監控」逐一停用。
-3. 版本來源採可插拔設計（`versionsource` 套件）：每個產品在 `VersionMonitorConfig.productSources` 存一筆 `{type, params}`，由 `VersionSourceRegistry` 分派。通用 adapter（UI 設定，無需改程式）：`endoflife`（slug）、`github`（repository/tagPattern/ltsLines）、`registry`（npm/pypi/maven/nuget/dockerhub）、`feed`（RSS/Atom）、`json`（URL + 簡易 JSONPath + 版本正規式）。特例產品以「專屬程式」處理：新增一支實作 `CustomVersionSource` 的 `@Component`（`id/label/description/fetch`），可選擇同時實作 `VersionSourceRegistry.ProductMatcher` 作為符合產品名稱時的預設來源；註冊後自動出現在 UI「專屬程式」下拉（範例：`PostgreSqlReleasesSource`；`KongChangelogSource` 使用 jsoup 解析 Kong 版本支援政策頁取得 LTS minor 清單，再取 changelog 各 LTS 線最新 patch，LTS 解析失敗沿用記憶體快取、無快取則拋錯中止，行為移植自舊 `kong-changelog-monitor`；差異：不再保存整份 changelog 快照，改以事件表偵測新版本）。未明確設定時，依 `defaultConfigFor`：endoflife.date 內建對照 → 專屬程式 matcher → 否則「未設定來源」（不檢查、不算錯誤）。
+3. 版本來源採可插拔設計（`versionsource` 套件）：每個產品在 `VersionMonitorConfig.productSources` 存一筆 `{type, params}`，由 `VersionSourceRegistry` 分派。通用 adapter（UI 設定，無需改程式）：`endoflife`（slug）、`github`（repository/tagPattern/ltsLines）、`registry`（npm/pypi/maven/nuget/dockerhub）、`feed`（RSS/Atom）、`json`（URL + 簡易 JSONPath + 版本正規式）。特例產品以「專屬程式」處理：新增一支實作 `CustomVersionSource` 的 `@Component`（`id/label/description/fetch`），可選擇同時實作 `VersionSourceRegistry.ProductMatcher` 作為符合產品名稱時的預設來源；註冊後自動出現在 UI「專屬程式」下拉（範例：`PostgreSqlReleasesSource`；`KongChangelogSource` 使用 jsoup 解析 Kong 版本支援政策頁取得 LTS minor 清單，再取 changelog 各 LTS 線最新 patch，LTS 解析失敗沿用記憶體快取、無快取則拋錯中止，行為移植自舊 `kong-changelog-monitor`；差異：不再保存整份 changelog 快照，改以事件表偵測新版本）；`NagiosXiChangelogSource` 以正規式讀取 Nagios XI changelog 頁內嵌的 JSON-LD `ItemList`（`Nagios XI 2026R2.1.1`），經 `VersionLines.newestPerLine` 每線取最新；「年份R梯次」版本由 `ProductProviderService.lineOf`（線=`2026R2`）與 `compareVersions`（R 視為分隔）支援，頁首 `<time>` 只提供最新版的發布日期；`VerticaReleaseNotesSource` 因文件站是 JS 單頁應用，改呼叫 Fluid Topics khub API：`/api/khub/maps`（以 `ft:prettyUrl=vertica_release_notes/en-us` 找手冊並快取 id）→ `/maps/{id}/topics` 取各 `x.y.x/resolved-issues.html` 主題 → 讀內容以 `26.3.0-3 Updated 12/3/2026` 解析每線最新修補版本與日期。未明確設定時，依 `defaultConfigFor`：endoflife.date 內建對照 → 專屬程式 matcher → 否則「未設定來源」（不檢查、不算錯誤）。
 3a. 「自動建議來源」（`POST /products/{id}/suggest`）以 endoflife.date 名稱比對與 GitHub 搜尋探測，僅回傳實際可抓取者，須管理者確認後才套用；「測試來源」（`POST /source/test`）即時預覽、不寫入。變更來源後該產品下一輪視為重新建立基準（不通知）。
 3b. 防誤判 guard：結果為空、單輪新增版本數超過 `maxNew`（預設 20）、或最新主版本號低於已知最大主版本，該輪中止並記錄錯誤，不寫事件、不通知。
 3c. 補發：通知管道已設定但全數送出失敗時，事件 id 記入 `VersionMonitorConfig.pendingNotifyEventIds`，下一輪（含手動檢查）連同新事件一併補發，成功後移除；只保留 7 天內、尚未 `notifiedAt` 的事件。未設定任何管道時不會進入補發佇列。
@@ -288,6 +288,7 @@ Rule 必須啟用，且需符合：
 | CPE 對照快取 | `GET /api/cpe-cache`, `POST /api/cpe-cache/refresh`, `POST /api/cpe-cache/refresh-all`, `POST /api/cpe-cache`（手動存入）, `DELETE /api/cpe-cache/:productName` |
 | NVD 設定 | `GET/PUT /api/nvd/config`, `POST /api/nvd/test` |
 | 登入/驗證 | `POST /api/auth/login`, `logout`, `GET /api/auth/me`, `POST /api/auth/change-password`, `forgot-password`, `reset-password`（登入、忘記/重設密碼為公開端點，其餘 `/api/**` 皆需登入） |
+| 角色與權限（SUPERADMIN） | `GET/POST /api/roles`, `PUT/DELETE /api/roles/:id`；`GET /api/auth/me` 另回傳 `permissions` |
 | 使用者管理（SUPERADMIN） | `GET/POST /api/users`, `PUT/DELETE /api/users/:id`, `PUT /api/users/:id/password` |
 | 組織清單 | `GET /api/org-directory`, `POST/DELETE /api/org-directory/departments/*`, `/project-managers/*`（資料來自 `users` 表；部署環境改由 `PUT /api/projects/:id` 的 `deploymentEnvironments` 欄位維護，見 §5.2） |
 | 資料庫連線設定 | `GET/PUT /api/system/db-config`, `POST /api/system/db-config/test` |
@@ -299,9 +300,17 @@ Rule 必須啟用，且需符合：
 ### 12.1 登入與授權（`com.sentinelcve.auth`）
 
 - `JwtAuthFilter` 從 HttpOnly Cookie `sc_token` 驗證 JWT（比對 `users.token_version`，改密碼/停用/重設即失效）；非 GET 請求須帶 `X-Requested-With: SentinelCVE`（CSRF 替代）。Cookie 的 `Secure` 依 `X-Forwarded-Proto=https`。
-- `SecurityConfig` 規定公開端點與 SUPERADMIN 專屬路徑（`/api/system|email|nvd|teams|schedule|cpe-cache|logs|users`）。
+- `SecurityConfig` 規定公開端點；`/api/schedule|cpe-cache|system/version-monitor|system/db-config|nvd|email|logs` 依功能權限放行（GET=檢視、其餘=管理，見 §12.2）；其他 `/api/system/**`、`/api/teams`、`/api/users`、`/api/roles` 與 org-directory 寫入仍僅 SUPERADMIN。
 - `AuthService`：登入（5 次失敗鎖 15 分鐘，HTTP 423）、密碼規則（≥8、含大小寫與符號、不可同帳號）、忘記/重設密碼。`AuthBootstrap` 啟動時建立 `cveadmin`（密碼取 `CVEADMIN_PASSWORD`，未設定為 `cveadmin`）並處理 `CVEADMIN_RESET_PASSWORD`；`InternalAdminController` 提供僅限 loopback 的 `POST /internal/reset-cveadmin`（`scripts/reset-cveadmin.sh` 使用）。
 - 必要環境變數 `JWT_SECRET`（≥32 字元；開發可用 `AUTH_ALLOW_EPHEMERAL_SECRET=true`）。前端：`src/lib/api.ts`（統一 fetch 攔截、401 回登入頁）、`src/auth/AuthContext.tsx`、`LoginPage`、`ChangePasswordModal`。版本顯示來自 `app/package.json` 的 `version`（Vite `__APP_VERSION__`）。
+
+### 12.2 系統管理權限（RBAC）
+
+- 功能鍵定義於 `Permissions.FEATURES`（schedule、cpe-management、version-monitor、org-directory、nvd-api、db-config、email-smtp、logs、roles）；`adminOnly` 的功能（org-directory、roles）不可授權給自訂角色，`RoleController.sanitize` 與 `PermissionService` 皆會強制為 none。
+- 角色存於 `roles` 表（`permissions` JSONB：功能鍵 → `none|view|manage`）；`users.role` 為角色 id。內建角色僅 `SUPERADMIN`（管理員，不存表）。`PermissionService` 依請求時的角色讀取（有快取，角色異動即 `invalidate()`），因此不需使 token 失效。
+- `SecurityConfig` 以 `AuthorizationManager` 對應路徑與功能鍵：GET/HEAD/OPTIONS 需 view，其他方法需 manage。僅 view 時，NVD API Key、Teams Webhook 由 controller 遮罩（`PermissionService.canManage`）。
+- 新增一個受權限控制的功能：在 `Permissions.FEATURES` 加入、於 `SecurityConfig` 加路徑規則、於 `SystemManager.tsx` 加頁籤（`can('<key>','view')`）並以 `<fieldset disabled={ro('<key>')}>` 包住內容。
+- 前端：`useAuth()` 提供 `can(feature, level)`、`canAccessSystem`；`/api/auth/me` 回傳 `permissions`。
 
 > 正式環境部署（含 AWS EC2、ALB 的 HTTPS、備份與移除舊環境）請見 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
 
@@ -350,7 +359,7 @@ EC2/VM 部署時，除了容器 healthy，還要檢查 Security Group/firewall �
 ## 14. 已知限制與改善方向
 
 1. **目前為全量集合寫回 PostgreSQL**：每次異動會以 transaction 重寫整個集合，資料量成長後需評估增量更新、事件流或更細粒度 schema。
-2. **驗證與權限僅兩種角色**：已有登入（§12.1），但角色只有 SUPERADMIN（cveadmin）與 USER，無更細的 RBAC；USER 可讀寫所有專案資料。
+2. **專案資料無細部權限**：系統管理已有角色制 RBAC（§12.2），但專案/CVE 資料仍是所有登入者可讀寫。
 3. **Webhook secret at rest**：目前仍保存在 PostgreSQL JSONB/設定資料中；生產化應使用 secrets manager/KMS 或加密欄位。
 4. **Provider 易受上游變更影響**：HTML parser 應加 contract test 與來源失效告警。
 5. **版本判斷簡化**：目前以最新安全版字串不等於當前版判定，未處理 LTS/major branch/backport 支援政策。

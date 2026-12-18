@@ -811,7 +811,7 @@ export const Documentation: React.FC = () => {
               <span>自動化設定控制集中管理</span>
             </div>
             <p>
-              「系統管理」負責掃描排程、產品管理、產品版本監控（全域 Teams／Email，每個產品可設定版本來源：endoflife.date、GitHub、套件庫、RSS、JSON 或專屬程式，未設定者不檢查；結果見頂部「產品版本」頁）與稽核日誌；Teams Webhook、CVSS/KEV 條件及 CVE 通知頻率由各專案獨立管理。
+              「系統管理」負責掃描排程、產品管理、產品版本監控（全域 Teams／Email，每個產品可設定版本來源：endoflife.date、GitHub、套件庫、RSS、JSON 或專屬程式，未設定者不檢查；結果見頂部「產品版本」頁）與稽核日誌；Teams Webhook、CVSS/KEV 條件及 CVE 通知頻率由各專案獨立管理。系統管理的每個功能可依角色授權為「無／檢視／管理」：管理員於「系統管理 &gt; 角色與權限」建立角色，再於「使用者管理」指派給使用者；僅有檢視權限時為唯讀，API Key、Webhook 等機敏欄位會遮罩，且只會看到有權限的頁籤。
             </p>
           </div>
         </div>

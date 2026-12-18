@@ -395,7 +395,7 @@ public class ProductVersionMonitorService {
     private static int majorOf(String version) {
         String line = ProductProviderService.lineOf(version);
         try {
-            return Integer.parseInt(line.split("\\.")[0]);
+            return Integer.parseInt(line.split("[.Rr]")[0]);
         } catch (NumberFormatException err) {
             return 0;
         }

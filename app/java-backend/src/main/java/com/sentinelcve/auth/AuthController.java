@@ -26,8 +26,11 @@ public class AuthController {
     private final AuthService authService;
     private final JwtService jwtService;
     private final UserRepository users;
+    private final PermissionService permissions;
 
-    public AuthController(AuthService authService, JwtService jwtService, UserRepository users) {
+    public AuthController(AuthService authService, JwtService jwtService, UserRepository users,
+                          PermissionService permissions) {
+        this.permissions = permissions;
         this.authService = authService;
         this.jwtService = jwtService;
         this.users = users;
@@ -48,7 +51,7 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error("帳號或密碼錯誤。"));
         }
         setCookie(response, request, jwtService.issue(result.user()), jwtService.ttl());
-        return ResponseEntity.ok(userDto(result.user()));
+        return ResponseEntity.ok(sessionDto(result.user()));
     }
 
     @PostMapping("/logout")
@@ -61,7 +64,7 @@ public class AuthController {
     public ResponseEntity<?> me() {
         AppUser user = current();
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        return ResponseEntity.ok(userDto(user));
+        return ResponseEntity.ok(sessionDto(user));
     }
 
     @PostMapping("/change-password")
@@ -99,6 +102,12 @@ public class AuthController {
         String problem = authService.resetPassword(str(b.get("token")), str(b.get("newPassword")));
         if (problem != null) return ResponseEntity.badRequest().body(error(problem));
         return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    private Map<String, Object> sessionDto(AppUser u) {
+        LinkedHashMap<String, Object> m = new LinkedHashMap<>(userDto(u));
+        m.put("permissions", permissions.permissionsOf(u));
+        return m;
     }
 
     public static AppUser current() {

@@ -22,6 +22,7 @@ import {
   History,
 } from 'lucide-react';
 import { AlertNotification, MonitoredProduct } from '../types';
+import { useAuth } from '../auth/AuthContext';
 import type { AuthUser } from '../auth/AuthContext';
 
 interface NavbarProps {
@@ -57,6 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   onChangePassword,
 }) => {
+  const { canAccessSystem } = useAuth();
 
   const [showBellDropdown, setShowBellDropdown] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -78,7 +80,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'dashboard', label: '總覽儀表板', icon: Activity },
     { id: 'projects', label: '專案管理', icon: FolderKanban },
     { id: 'version-feed', label: '產品版本', icon: History },
-    ...(isAdmin ? [{ id: 'system-management', label: '系統管理', icon: Settings }] : []),
+    ...(canAccessSystem ? [{ id: 'system-management', label: '系統管理', icon: Settings }] : []),
     { id: 'documentation', label: '系統說明', icon: BookOpen },
   ];
 
@@ -213,7 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
 
                   <div className="p-2 bg-slate-50 border-t border-slate-200 text-center">
-                    {isAdmin && (
+                    {canAccessSystem && (
                     <button
                       onClick={() => {
                         setActiveTab('system-management');

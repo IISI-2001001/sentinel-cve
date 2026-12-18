@@ -140,7 +140,7 @@ public class AuthService {
         Optional<AppUser> found = users.findByUsername(identifier);
         if (found.isEmpty()) found = users.findByEmail(identifier);
         Optional<AppUser> eligible = found
-            .filter(u -> u.loginEnabled() && u.passwordHash() != null && !u.isSuperAdmin())
+            .filter(u -> u.loginEnabled() && u.passwordHash() != null && !u.isCveadmin())
             .filter(u -> u.email() != null && !u.email().isBlank());
 
         if (eligible.isPresent() && smtpConfigured) {
@@ -182,7 +182,7 @@ public class AuthService {
         Optional<String> userId = users.consumeResetToken(tokenHash);
         if (userId.isEmpty()) return "重設連結無效或已過期。";
         Optional<AppUser> user = users.findById(userId.get());
-        if (user.isEmpty() || user.get().isSuperAdmin() || !user.get().loginEnabled()) return "重設連結無效或已過期。";
+        if (user.isEmpty() || user.get().isCveadmin() || !user.get().loginEnabled()) return "重設連結無效或已過期。";
         String problem = validatePassword(newPassword, user.get().username());
         if (problem != null) {
             // Token was consumed above; re-issue is cheap, so keep the flow simple and ask to request a new link.

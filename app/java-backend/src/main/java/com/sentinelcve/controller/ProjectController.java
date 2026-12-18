@@ -105,6 +105,10 @@ public class ProjectController {
         newProject.setCustomerName(nonBlank(asString(payload.get("customerName")), ""));
         newProject.setContactName(nonBlank(asString(payload.get("contactName")), ""));
         newProject.setContactEmail(nonBlank(asString(payload.get("contactEmail")), ""));
+        if (payload.get("contacts") != null) {
+            newProject.setContacts(mapper.convertValue(payload.get("contacts"),
+                new TypeReference<List<Project.Contact>>() {}));
+        }
         newProject.setSecondaryContacts(toStringList(payload.get("secondaryContacts")));
         newProject.setProductIds(toStringList(payload.get("productIds")));
         List<String> deploymentEnvironments = toStringList(payload.get("deploymentEnvironments"));

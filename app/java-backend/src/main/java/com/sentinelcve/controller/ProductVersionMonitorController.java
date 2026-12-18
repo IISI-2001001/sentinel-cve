@@ -1,5 +1,6 @@
 package com.sentinelcve.controller;
 
+import com.sentinelcve.auth.PermissionService;
 import com.sentinelcve.model.VersionMonitorConfig;
 import com.sentinelcve.model.VersionSourceConfig;
 import com.sentinelcve.service.LogService;
@@ -16,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 系統管理 > 產品版本監控（僅 SUPERADMIN，由 SecurityConfig 的 /api/system/** 規則保護）。 */
+/** 系統管理 > 產品版本監控（需 version-monitor 權限：GET=檢視、其餘=管理，由 SecurityConfig 保護）。 */
 @RestController
 @RequestMapping("/api/system/version-monitor")
 public class ProductVersionMonitorController {
@@ -25,9 +26,11 @@ public class ProductVersionMonitorController {
     private final StateService stateService;
     private final LogService logService;
     private final ProductVersionMonitorService monitorService;
+    private final PermissionService permissions;
 
     public ProductVersionMonitorController(AppState state, StateService stateService, LogService logService,
-                                           ProductVersionMonitorService monitorService) {
+                                           ProductVersionMonitorService monitorService, PermissionService permissions) {
+        this.permissions = permissions;
         this.state = state;
         this.stateService = stateService;
         this.logService = logService;
@@ -37,7 +40,12 @@ public class ProductVersionMonitorController {
     @GetMapping("/config")
     public ResponseEntity<?> getConfig() {
         synchronized (state.lock) {
-            return ResponseEntity.ok(configView(state.versionMonitorConfig));
+            Map<String, Object> view = configView(state.versionMonitorConfig);
+            // 僅有「檢視」權限時遮罩 Webhook URL
+            if (!permissions.canManage("version-monitor") && !String.valueOf(view.get("teamsWebhookUrl")).isEmpty()) {
+                view.put("teamsWebhookUrl", "••••••••");
+            }
+            return ResponseEntity.ok(view);
         }
     }
 

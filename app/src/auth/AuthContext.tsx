@@ -1,19 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { UNAUTHORIZED_EVENT, readError } from '../lib/api';
 
+export type PermissionLevel = 'none' | 'view' | 'manage';
+
 export interface AuthUser {
   id: string;
   name: string;
   username: string;
   email?: string | null;
   department?: string | null;
-  role: 'SUPERADMIN' | 'USER';
+  role: string;
+  permissions?: Record<string, PermissionLevel>;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   isAdmin: boolean;
+  can: (feature: string, level?: 'view' | 'manage') => boolean;
+  canAccessSystem: boolean;
   login: (username: string, password: string) => Promise<string | null>;
   logout: () => Promise<void>;
 }
@@ -54,8 +59,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   }, []);
 
+  const isAdmin = user?.role === 'SUPERADMIN';
+  const can = useCallback(
+    (feature: string, level: 'view' | 'manage' = 'view') => {
+      const l = user?.permissions?.[feature];
+      return l === 'manage' || (level === 'view' && l === 'view');
+    },
+    [user],
+  );
+  const canAccessSystem = Object.values(user?.permissions ?? {}).some((l) => l !== 'none');
+
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin: user?.role === 'SUPERADMIN', login, logout }}>
+    <AuthContext.Provider value={{ user, loading, isAdmin, can, canAccessSystem, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

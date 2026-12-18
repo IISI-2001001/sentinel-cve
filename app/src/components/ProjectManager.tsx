@@ -40,7 +40,8 @@ import {
   ArrowUpDown,
   Mail,
 } from 'lucide-react';
-import { Project, MonitoredProduct, EmailNotificationConfig, Ticket, TicketStatus, TicketPriority, TicketCveInfo, ActionStep, ProjectProductBinding, CVEItem, ProductVersionEvent } from '../types';
+import { Project, MonitoredProduct, EmailNotificationConfig, Ticket, TicketStatus, TicketPriority, TicketCveInfo, ActionStep, ProjectProductBinding, CVEItem, ProductVersionEvent, ProjectContact } from '../types';
+import { CustomerContactFields, contactsOf, formatContact } from './CustomerContactFields';
 import { TicketDetailModal } from './TicketDetailModal';
 
 interface ProjectManagerProps {
@@ -126,6 +127,19 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
+  const [viewMode, setViewMode] = useState<'list' | 'card'>(() =>
+    localStorage.getItem('prjViewMode') === 'card' ? 'card' : 'list'
+  );
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const n = Number(localStorage.getItem('prjPageSize'));
+    return [20, 50, 100].includes(n) ? n : 20;
+  });
+  const [page, setPage] = useState(1);
+  const [prjSort, setPrjSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const [expandedPrj, setExpandedPrj] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, selectedDept, pageSize]);
 
   // Org directory (departments / project managers) maintained in 系統管理與設定中心,
   // used to populate the dropdowns in the 新增/編輯專案 form.
@@ -487,8 +501,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [formOwnerName, setFormOwnerName] = useState('');
   const [formOwnerEmail, setFormOwnerEmail] = useState('');
   const [formCustomerName, setFormCustomerName] = useState('');
-  const [formContactName, setFormContactName] = useState('');
-  const [formContactEmail, setFormContactEmail] = useState('');
+  const [formContacts, setFormContacts] = useState<ProjectContact[]>([]);
   const [formSecondary, setFormSecondary] = useState('');
   const [formSelectedProducts, setFormSelectedProducts] = useState<string[]>([]);
   const [formNotifyEmail, setFormNotifyEmail] = useState(false);
@@ -557,6 +570,32 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     return matchesSearch && matchesDept;
   });
 
+  const sortValue = (p: Project, key: string): string | number => {
+    switch (key) {
+      case 'code': return p.code.toLowerCase();
+      case 'name': return p.name.toLowerCase();
+      case 'dept': return (p.department || '').toLowerCase();
+      case 'owner': return (p.ownerName || '').toLowerCase();
+      case 'cust': return (p.customerName || '').toLowerCase();
+      case 'n': return (p.productBindings || []).length;
+      case 'date': return p.createdAt || '';
+      default: return '';
+    }
+  };
+  const sortedProjects = prjSort
+    ? [...filteredProjects].sort((a, b) => {
+        const va = sortValue(a, prjSort.key);
+        const vb = sortValue(b, prjSort.key);
+        const c = va < vb ? -1 : va > vb ? 1 : 0;
+        return prjSort.dir === 'asc' ? c : -c;
+      })
+    : filteredProjects;
+  const totalPages = Math.max(1, Math.ceil(sortedProjects.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pagedProjects = sortedProjects.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const toggleSort = (key: string) =>
+    setPrjSort((s) => (s && s.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
+
   const openCreateModal = () => {
     setEditingProject(null);
     setFormCode('');
@@ -567,8 +606,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormOwnerEmail('');
     setFormSecondary('');
     setFormCustomerName('');
-    setFormContactName('');
-    setFormContactEmail('');
+    setFormContacts([]);
     setFormSelectedProducts([]);
     setFormNotifyEmail(false);
     setFormCveNotifyEnabled(false);
@@ -589,8 +627,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     setFormOwnerEmail('');
     setFormSecondary('');
     setFormCustomerName(prj.customerName || '');
-    setFormContactName(prj.contactName || '');
-    setFormContactEmail(prj.contactEmail || '');
+    setFormContacts(contactsOf(prj).map((ct) => ({ ...ct })));
     setFormSelectedProducts(prj.productIds || []);
     setFormNotifyEmail(prj.notifyEmail);
     setFormCveNotifyEnabled(prj.cveNotifyEnabled !== false);
@@ -609,6 +646,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     }
 
     setIsSubmitting(true);
+    const cleanContacts = formContacts
+      .map((ct) => ({ name: ct.name.trim(), email: ct.email.trim(), note: (ct.note || '').trim() }))
+      .filter((ct) => ct.name || ct.email || ct.note);
     const payload = {
       code: formCode,
       name: formName,
@@ -617,8 +657,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       ownerName: formOwnerName || '未指定負責人',
       ownerEmail: '',
       customerName: formCustomerName.trim(),
-      contactName: formContactName.trim(),
-      contactEmail: formContactEmail.trim(),
+      contacts: cleanContacts,
+      contactName: cleanContacts[0]?.name || '',
+      contactEmail: cleanContacts[0]?.email || '',
       secondaryContacts: [],
       productIds: formSelectedProducts,
       notifyEmail: formNotifyEmail,
@@ -1211,66 +1252,68 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
           </div>
         )}
 
-        {/* Project KPI & Status Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>綁定監控產品</span>
-              <Layers className="w-4 h-4 text-blue-600" />
+        {/* Project KPI & Status Grid (shown only in basic info) */}
+        {activeDetailSubTab === 'general' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>綁定監控產品</span>
+                <Layers className="w-4 h-4 text-blue-600" />
+              </div>
+              <div className="text-xl font-extrabold text-slate-900">{prjRows.length} 個套件資產</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">具備特定版號套用記錄</p>
             </div>
-            <div className="text-xl font-extrabold text-slate-900">{prjRows.length} 個套件資產</div>
-            <p className="text-[11px] text-slate-400 mt-0.5">具備特定版號套用記錄</p>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>待處置工單 (OPEN)</span>
-              <ShieldAlert className="w-4 h-4 text-amber-600" />
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>待處置工單 (OPEN)</span>
+                <ShieldAlert className="w-4 h-4 text-amber-600" />
+              </div>
+              <div className="text-xl font-extrabold text-amber-600">{activeTicketsCount} 件待解決</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">需於 SLA 期限內矯正</p>
             </div>
-            <div className="text-xl font-extrabold text-amber-600">{activeTicketsCount} 件待解決</div>
-            <p className="text-[11px] text-slate-400 mt-0.5">需於 SLA 期限內矯正</p>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>資安豁免狀態 (WAIVED)</span>
-              <CheckSquare className="w-4 h-4 text-purple-600" />
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>資安豁免狀態 (WAIVED)</span>
+                <CheckSquare className="w-4 h-4 text-purple-600" />
+              </div>
+              <div className="text-xl font-extrabold text-purple-700">{waivedTicketsCount} 件特許豁免</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">含補償控制與核准紀錄</p>
             </div>
-            <div className="text-xl font-extrabold text-purple-700">{waivedTicketsCount} 件特許豁免</div>
-            <p className="text-[11px] text-slate-400 mt-0.5">含補償控制與核准紀錄</p>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>CVE 通知門檻</span>
-              <Bell className="w-4 h-4 text-amber-600" />
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>CVE 通知門檻</span>
+                <Bell className="w-4 h-4 text-amber-600" />
+              </div>
+              <div className="text-xl font-extrabold text-amber-700">CVSS ≥ {prj.notifyMinCvss ?? 7}</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">低於門檻不觸發通知</p>
             </div>
-            <div className="text-xl font-extrabold text-amber-700">CVSS ≥ {prj.notifyMinCvss ?? 7}</div>
-            <p className="text-[11px] text-slate-400 mt-0.5">低於門檻不觸發通知</p>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>最高已知分數</span>
-              <ShieldAlert className="w-4 h-4 text-rose-600" />
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>最高已知分數</span>
+                <ShieldAlert className="w-4 h-4 text-rose-600" />
+              </div>
+              <div className="text-xl font-extrabold text-rose-700">{maxProjectCvss > 0 ? maxProjectCvss.toFixed(1) : '無資料'}</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">目前綁定資產最高風險分數</p>
             </div>
-            <div className="text-xl font-extrabold text-rose-700">{maxProjectCvss > 0 ? maxProjectCvss.toFixed(1) : '無資料'}</div>
-            <p className="text-[11px] text-slate-400 mt-0.5">目前綁定資產最高風險分數</p>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              <span>通知管道與頻率</span>
-              <Clock className="w-4 h-4 text-emerald-600" />
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                <span>通知管道與頻率</span>
+                <Clock className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="text-xs font-bold text-emerald-700 truncate pt-1">
+                CVE {getFrequencyLabel(prj.cveNotifyFrequency || prj.notifyFrequency).label}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {prj.teamsNotifyEnabled !== false && prj.teamsWebhookUrl ? 'Teams Webhook 已啟用' : 'Teams Webhook 未啟用'} / {prj.notifyEmail && (prj.notifyEmailRecipientIds?.length || 0) > 0 ? `Email 已設定 ${prj.notifyEmailRecipientIds!.length} 位` : 'Email 未設定收件人'}
+              </p>
             </div>
-            <div className="text-xs font-bold text-emerald-700 truncate pt-1">
-              CVE {getFrequencyLabel(prj.cveNotifyFrequency || prj.notifyFrequency).label}
-            </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {prj.teamsNotifyEnabled !== false && prj.teamsWebhookUrl ? 'Teams Webhook 已啟用' : 'Teams Webhook 未啟用'} / {prj.notifyEmail && (prj.notifyEmailRecipientIds?.length || 0) > 0 ? `Email 已設定 ${prj.notifyEmailRecipientIds!.length} 位` : 'Email 未設定收件人'}
-            </p>
           </div>
-        </div>
+        )}
 
         {/* SUB TAB 1: General Info */}
         {activeDetailSubTab === 'general' && (
@@ -1325,9 +1368,24 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <span className="text-xs font-bold text-slate-500">客戶與窗口資訊</span>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-slate-800">
                   <div><span className="text-xs text-slate-500 block">客戶名稱</span><span className="font-bold">{prj.customerName || '—'}</span></div>
-                  <div><span className="text-xs text-slate-500 block">窗口姓名</span><span className="font-bold">{prj.contactName || '—'}</span></div>
-                  <div><span className="text-xs text-slate-500 block">窗口 Mail</span><span className="font-bold break-all">{prj.contactEmail || '—'}</span></div>
+                  <div className="md:col-span-2">
+                    <span className="text-xs text-slate-500 block">窗口</span>
+                    {contactsOf(prj).length === 0 ? (
+                      <span className="font-bold">—</span>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {contactsOf(prj).map((ct, i) => (
+                          <li key={i} className="font-bold break-all">
+                            {ct.name || '（未填姓名）'}
+                            {ct.email && <span className="font-normal text-slate-600"> · {ct.email}</span>}
+                            {ct.note && <span className="block font-normal text-xs text-slate-500 whitespace-pre-wrap">備註：{ct.note}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
+
               </div>
             </div>
           </div>
@@ -2634,37 +2692,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
 
                 {/* Action Buttons */}
                 {/* Customer & Contact Block */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
-                    <input
-                      type="text"
-                      value={formCustomerName}
-                      onChange={(e) => setFormCustomerName(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
-                      <input
-                        type="text"
-                        value={formContactName}
-                        onChange={(e) => setFormContactName(e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
-                      <input
-                        type="email"
-                        value={formContactEmail}
-                        onChange={(e) => setFormContactEmail(e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <CustomerContactFields
+                  customerName={formCustomerName}
+                  onCustomerName={setFormCustomerName}
+                  contacts={formContacts}
+                  onContacts={setFormContacts}
+                />
 
                 <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                   <button
@@ -2782,37 +2815,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 </div>
 
                 {/* Customer & Contact Block */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
-                    <input
-                      type="text"
-                      value={formCustomerName}
-                      onChange={(e) => setFormCustomerName(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
-                      <input
-                        type="text"
-                        value={formContactName}
-                        onChange={(e) => setFormContactName(e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
-                      <input
-                        type="email"
-                        value={formContactEmail}
-                        onChange={(e) => setFormContactEmail(e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <CustomerContactFields
+                  customerName={formCustomerName}
+                  onCustomerName={setFormCustomerName}
+                  contacts={formContacts}
+                  onContacts={setFormContacts}
+                />
 
                 <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                   <button
@@ -2908,6 +2916,23 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               {dept}
             </button>
           ))}
+
+          <div className="ml-3 flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
+            {([['list', '☰ 清單'], ['card', '▦ 卡片']] as const).map(([m, label]) => (
+              <button
+                key={m}
+                onClick={() => {
+                  setViewMode(m);
+                  localStorage.setItem('prjViewMode', m);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                  viewMode === m ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -2918,9 +2943,137 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
           <p className="text-sm font-semibold text-slate-700">未找到符合條件的專案</p>
           <p className="text-xs text-slate-400">點擊【新增專案】按鈕即可開始建立。</p>
         </div>
+      ) : viewMode === 'list' ? (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
+              <tr>
+                {([
+                  ['代號', 'code'],
+                  ['專案名稱', 'name'],
+                  ['部門', 'dept'],
+                  ['負責人', 'owner'],
+                  ['客戶', 'cust'],
+                  ['產品', 'n'],
+                  ['通知', ''],
+                  ['頻率', ''],
+                  ['建立時間', 'date'],
+                  ['', ''],
+                ] as const).map(([label, key], i) => (
+                  <th
+                    key={i}
+                    onClick={key ? () => toggleSort(key) : undefined}
+                    className={`px-3 py-2.5 text-left whitespace-nowrap ${key ? 'cursor-pointer hover:text-blue-700 select-none' : ''}`}
+                  >
+                    {label}
+                    {key && prjSort?.key === key && (prjSort.dir === 'asc' ? ' ▲' : ' ▼')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pagedProjects.map((prj) => {
+                const prjBindings = prj.productBindings || [];
+                const freqBadge = getFrequencyLabel(prj.notifyFrequency);
+                const teamsOn = prj.teamsNotifyEnabled !== false && !!prj.teamsWebhookUrl;
+                const mailCount = prj.notifyEmail ? prj.notifyEmailRecipientIds?.length || 0 : 0;
+                const expanded = !!expandedPrj[prj.id];
+                return (
+                  <React.Fragment key={prj.id}>
+                    <tr
+                      className="hover:bg-blue-50/40 cursor-pointer"
+                      onClick={() => setExpandedPrj({ ...expandedPrj, [prj.id]: !expanded })}
+                    >
+                      <td className="px-3 py-2.5">
+                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                          {prj.code}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveProjectDetail(prj);
+                            setActiveDetailSubTab('general');
+                          }}
+                          className="font-extrabold text-blue-700 hover:text-blue-900 hover:underline text-left"
+                        >
+                          {prj.name} ›
+                        </button>
+                      </td>
+                      <td className="px-3 py-2.5">{prj.department || '—'}</td>
+                      <td className="px-3 py-2.5 font-semibold">{prj.ownerName}</td>
+                      <td className="px-3 py-2.5 text-slate-500">{prj.customerName || '—'}</td>
+                      <td className="px-3 py-2.5">
+                        <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold whitespace-nowrap">
+                          {prjBindings.length} {expanded ? '▴' : '▾'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap space-x-1">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${teamsOn ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-slate-100 text-slate-400'}`}>
+                          Teams
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${mailCount > 0 ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-400'}`}>
+                          Email{mailCount > 0 ? ` ${mailCount}` : ''}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className={`font-bold px-2 py-0.5 rounded-md border ${freqBadge.bg}`}>{freqBadge.label}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-400 whitespace-nowrap">
+                        {new Date(prj.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteProject(prj.id, prj.name);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100"
+                          title="刪除專案"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                    {expanded && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={10} className="px-6 py-3 space-y-2">
+                          <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                            <span>CVE 通知門檻：CVSS ≥ {prj.notifyMinCvss ?? 7}</span>
+                            {contactsOf(prj).length > 0 && (
+                              <span>窗口：{contactsOf(prj).map(formatContact).join('、')}</span>
+                            )}
+                            {prj.description && <span>描述：{prj.description}</span>}
+                          </div>
+                          {prjBindings.length === 0 ? (
+                            <span className="text-[11px] text-slate-400">未綁定產品</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {prjBindings.map((b) => (
+                                <span
+                                  key={`${b.productId}::${b.environment || ''}`}
+                                  className="px-2 py-1 rounded-lg bg-white border border-slate-200 font-mono text-[11px] font-bold text-slate-800"
+                                >
+                                  {b.productName}
+                                  {b.environment && <span className="text-slate-400 font-semibold"> [{b.environment}]</span>}
+                                  {b.targetVersion && <span className="text-blue-600 font-semibold"> ({b.targetVersion})</span>}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredProjects.map((prj) => {
+          {pagedProjects.map((prj) => {
             const prjBindings = prj.productBindings || [];
             const freqBadge = getFrequencyLabel(prj.notifyFrequency);
 
@@ -2987,10 +3140,13 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                         <span className="font-bold text-slate-800">{prj.customerName}</span>
                       </div>
                     )}
-                    {(prj.contactName || prj.contactEmail) && (
+                    {contactsOf(prj).length > 0 && (
                       <div className="flex items-center justify-between text-[11px] gap-2">
                         <span className="text-slate-500">窗口:</span>
-                        <span className="font-bold text-slate-800 truncate">{[prj.contactName, prj.contactEmail && `<${prj.contactEmail}>`].filter(Boolean).join(' ')}</span>
+                        <span className="font-bold text-slate-800 truncate" title={contactsOf(prj).map(formatContact).join('、')}>
+                          {formatContact(contactsOf(prj)[0])}
+                          {contactsOf(prj).length > 1 && ` 等 ${contactsOf(prj).length} 位`}
+                        </span>
                       </div>
                     )}
                     <div className="flex items-center justify-between text-[11px]">
@@ -3089,6 +3245,55 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         </div>
       )}
 
+      {filteredProjects.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+          <span>
+            共 {filteredProjects.length} 筆，第 {(currentPage - 1) * pageSize + 1}–
+            {Math.min(currentPage * pageSize, filteredProjects.length)} 筆
+          </span>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1">
+              每頁
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setPageSize(n);
+                  localStorage.setItem('prjPageSize', String(n));
+                }}
+                className="border border-slate-300 rounded-lg px-2 py-1 font-bold text-slate-700 bg-white"
+              >
+                {[20, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              筆
+            </label>
+            <div className="flex items-center gap-1 font-bold">
+              <button
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                上一頁
+              </button>
+              <span className="px-2">
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                下一頁
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CREATE / EDIT PROJECT MODAL */}
       {isCreating && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in overflow-y-auto">
@@ -3183,37 +3388,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               </div>
 
               {/* Customer & Contact Block */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">客戶名稱</label>
-                  <input
-                    type="text"
-                    value={formCustomerName}
-                    onChange={(e) => setFormCustomerName(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">窗口姓名</label>
-                    <input
-                      type="text"
-                      value={formContactName}
-                      onChange={(e) => setFormContactName(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">窗口 Mail</label>
-                    <input
-                      type="email"
-                      value={formContactEmail}
-                      onChange={(e) => setFormContactEmail(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                </div>
-              </div>
+              <CustomerContactFields
+                customerName={formCustomerName}
+                onCustomerName={setFormCustomerName}
+                contacts={formContacts}
+                onContacts={setFormContacts}
+              />
 
               <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                 <button

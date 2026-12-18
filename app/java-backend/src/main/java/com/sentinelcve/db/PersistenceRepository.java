@@ -151,6 +151,13 @@ public class PersistenceRepository {
               notified_at TIMESTAMPTZ,
               UNIQUE (product_id, version)
             );
+            CREATE TABLE IF NOT EXISTS roles (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              description TEXT,
+              permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
             CREATE INDEX IF NOT EXISTS idx_pve_detected_at ON product_version_events (detected_at DESC);
             """);
         migrateProjectManagersToUsers();

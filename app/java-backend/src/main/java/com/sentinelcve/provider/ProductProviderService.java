@@ -172,7 +172,8 @@ public class ProductProviderService {
     }
 
     private static int[] versionParts(String v) {
-        String cleaned = v.replaceFirst("^v", "");
+        // 2026R2.1 這類「年份R梯次」格式：R 視為分隔，避免 2026R2 被當成 20262
+        String cleaned = v.replaceFirst("^v", "").replaceFirst("(?i)^(\\d{4})R(\\d+)", "$1.$2");
         String[] parts = cleaned.split("[.-]");
         int[] out = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
@@ -276,6 +277,8 @@ public class ProductProviderService {
 
     /** Version line of a version string: major.minor (e.g. 3.10.0.5 -> 3.10). */
     public static String lineOf(String version) {
+        Matcher yr = Pattern.compile("^v?(\\d{4})R(\\d+)", Pattern.CASE_INSENSITIVE).matcher(version == null ? "" : version.trim());
+        if (yr.find()) return yr.group(1) + "R" + yr.group(2);
         Matcher m = Pattern.compile("^v?(\\d+)(?:\\.(\\d+))?").matcher(version == null ? "" : version.trim());
         if (!m.find()) return version == null ? "" : version;
         return m.group(2) != null ? m.group(1) + "." + m.group(2) : m.group(1);

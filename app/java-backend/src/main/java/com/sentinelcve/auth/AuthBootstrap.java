@@ -7,6 +7,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /** Creates the built-in cveadmin (SUPERADMIN) account and applies the one-shot CVEADMIN_RESET_PASSWORD. */
@@ -18,14 +20,16 @@ public class AuthBootstrap {
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
 
     private final UserRepository users;
+    private final RoleRepository roles;
     private final AuthService authService;
     private final String initialPassword;
     private final String resetPassword;
 
-    public AuthBootstrap(UserRepository users, AuthService authService,
+    public AuthBootstrap(UserRepository users, RoleRepository roles, AuthService authService,
                          @Value("${app.auth.cveadmin-password:}") String initialPassword,
                          @Value("${app.auth.cveadmin-reset-password:}") String resetPassword) {
         this.users = users;
+        this.roles = roles;
         this.authService = authService;
         this.initialPassword = initialPassword;
         this.resetPassword = resetPassword;
@@ -33,6 +37,7 @@ public class AuthBootstrap {
 
     /** Must run after the DB schema exists (StateService.initAndLoad). */
     public void run() {
+        seedRoles();
         Optional<AppUser> existing = users.findByUsername(AppUser.CVEADMIN_USERNAME);
         if (existing.isEmpty()) {
             createCveadmin();
@@ -47,6 +52,14 @@ public class AuthBootstrap {
                     + "otherwise the password is reset again on every restart.");
             }
         }
+    }
+
+    /** First start only: keep existing 'USER' accounts working under an editable, no-permission role. */
+    private void seedRoles() {
+        if (roles.count() > 0) return;
+        Map<String, String> none = new LinkedHashMap<>();
+        for (Permissions.Feature f : Permissions.FEATURES) none.put(f.id(), Permissions.NONE);
+        roles.insert(new RoleRepository.Role(AppUser.USER, "一般使用者", "由舊版資料遷移；預設無系統管理權限", none));
     }
 
     private void createCveadmin() {

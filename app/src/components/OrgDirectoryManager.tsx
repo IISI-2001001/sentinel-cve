@@ -1,3 +1,4 @@
+import { useAuth } from '../auth/AuthContext';
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
@@ -26,7 +27,7 @@ interface UserEntry {
   username?: string | null;
   email?: string | null;
   department?: string | null;
-  role: 'SUPERADMIN' | 'USER';
+  role: string;
   loginEnabled: boolean;
   hasPassword: boolean;
   locked: boolean;
@@ -44,6 +45,12 @@ interface UserForm {
   password: string;
   protectedAccount: boolean;
   hasPassword: boolean;
+  role: string;
+}
+
+interface RoleOption {
+  id: string;
+  name: string;
 }
 
 const EMPTY_FORM: UserForm = {
@@ -56,6 +63,7 @@ const EMPTY_FORM: UserForm = {
   password: '',
   protectedAccount: false,
   hasPassword: false,
+  role: '',
 };
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -63,12 +71,14 @@ const inputClass =
   'w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium focus:outline-none focus:border-blue-500 shadow-2xs disabled:bg-slate-100 disabled:text-slate-400';
 
 /**
- * 「組織與使用者管理」頁面（僅 cveadmin 可見）：維護部門清單與使用者。
+ * 「使用者管理」頁面（僅 cveadmin 可見）：維護部門清單與使用者。
  * 使用者同時是「專案管理」的專案經理/通知收件人，並可被開通為可登入帳號（帳號 + 密碼）。
  */
 export const OrgDirectoryManager: React.FC = () => {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [users, setUsers] = useState<UserEntry[]>([]);
+  const [roles, setRoles] = useState<RoleOption[]>([]);
+  const { user: me } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,11 +93,12 @@ export const OrgDirectoryManager: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [orgRes, userRes] = await Promise.all([fetch('/api/org-directory'), fetch('/api/users')]);
+      const [orgRes, userRes, roleRes] = await Promise.all([fetch('/api/org-directory'), fetch('/api/users'), fetch('/api/roles')]);
       if (!orgRes.ok) throw new Error(await readError(orgRes, '載入失敗'));
       if (!userRes.ok) throw new Error(await readError(userRes, '載入失敗'));
       setDepartments((await orgRes.json()).departments || []);
       setUsers(await userRes.json());
+      if (roleRes.ok) setRoles((await roleRes.json()).roles || []);
     } catch (err: any) {
       setError(err.message || '載入組織與使用者資料失敗');
     } finally {
@@ -132,6 +143,8 @@ export const OrgDirectoryManager: React.FC = () => {
     }
   };
 
+  const roleName = (id: string) => (id === 'SUPERADMIN' ? '管理員' : roles.find((r) => r.id === id)?.name || id);
+
   const openEdit = (u: UserEntry) => {
     setFormError(null);
     setForm({
@@ -144,6 +157,7 @@ export const OrgDirectoryManager: React.FC = () => {
       password: '',
       protectedAccount: u.protectedAccount,
       hasPassword: u.hasPassword,
+      role: u.role,
     });
   };
 
@@ -163,6 +177,7 @@ export const OrgDirectoryManager: React.FC = () => {
             loginEnabled: form.loginEnabled,
             username: form.username,
             password: form.password,
+            role: form.role,
           }),
         });
         if (!res.ok) throw new Error(await readError(res, '新增失敗'));
@@ -188,6 +203,7 @@ export const OrgDirectoryManager: React.FC = () => {
                   department: form.department,
                   loginEnabled: form.loginEnabled,
                   username: form.username,
+                  ...(form.id === me?.id || !form.role ? {} : { role: form.role }),
                 },
           ),
         });
@@ -257,7 +273,7 @@ export const OrgDirectoryManager: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         {/* Departments */}
         <div className="border border-slate-200 rounded-2xl overflow-hidden self-start">
           <div className="bg-slate-50 border-b border-slate-200 p-4 space-y-3">
@@ -308,7 +324,7 @@ export const OrgDirectoryManager: React.FC = () => {
         </div>
 
         {/* Users */}
-        <div className="lg:col-span-2 border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="xl:col-span-2 border border-slate-200 rounded-2xl overflow-hidden">
           <div className="bg-slate-50 border-b border-slate-200 p-4 flex items-center justify-between">
             <div className="text-xs font-bold text-slate-700 uppercase flex items-center space-x-1.5">
               <UserCheck className="w-3.5 h-3.5 text-blue-600" />
@@ -327,28 +343,29 @@ export const OrgDirectoryManager: React.FC = () => {
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full min-w-max text-xs">
               <thead className="bg-slate-50/60 text-slate-500 text-left">
                 <tr>
-                  <th className="px-4 py-2 font-semibold">姓名</th>
-                  <th className="px-4 py-2 font-semibold">Email</th>
-                  <th className="px-4 py-2 font-semibold">部門</th>
-                  <th className="px-4 py-2 font-semibold">帳號</th>
-                  <th className="px-4 py-2 font-semibold">登入狀態</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">姓名</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">Email</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">部門</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">帳號</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">角色</th>
+                  <th className="px-4 py-2 font-semibold whitespace-nowrap">登入狀態</th>
                   <th className="px-4 py-2" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-slate-400">載入中...</td>
+                    <td colSpan={7} className="px-4 py-6 text-center text-slate-400">載入中...</td>
                   </tr>
                 )}
                 {!loading &&
                   users.map((u) => (
                     <tr key={u.id} className="hover:bg-slate-50/60">
-                      <td className="px-4 py-2.5 font-bold text-slate-900">
-                        <div className="flex items-center space-x-1.5">
+                      <td className="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                        <div className="flex items-center space-x-1.5 whitespace-nowrap">
                           <span>{u.name}</span>
                           {u.protectedAccount && (
                             <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded">
@@ -358,10 +375,11 @@ export const OrgDirectoryManager: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600">{u.email || <span className="text-slate-400">未設定</span>}</td>
-                      <td className="px-4 py-2.5 text-slate-600">{u.department || <span className="text-slate-400">—</span>}</td>
-                      <td className="px-4 py-2.5 font-mono text-slate-600">{u.username || <span className="text-slate-400">—</span>}</td>
-                      <td className="px-4 py-2.5">{statusBadge(u)}</td>
+                      <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{u.email || <span className="text-slate-400">未設定</span>}</td>
+                      <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{u.department || <span className="text-slate-400">—</span>}</td>
+                      <td className="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">{u.username || <span className="text-slate-400">—</span>}</td>
+                      <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{u.loginEnabled || u.username ? roleName(u.role) : <span className="text-slate-400">—</span>}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">{statusBadge(u)}</td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-end space-x-1">
                           {u.locked && (
@@ -439,6 +457,18 @@ export const OrgDirectoryManager: React.FC = () => {
                 <input className={inputClass} type="password" value={form.password} autoComplete="new-password"
                   onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
+              {!form.protectedAccount && form.id !== me?.id && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">角色（決定可使用的系統管理功能）</label>
+                  <select className={inputClass} value={form.role}
+                    onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                    <option value="">預設（一般使用者）</option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {!form.protectedAccount && (
                 <label className="flex items-center space-x-2 text-xs font-bold text-slate-700">
                   <input type="checkbox" checked={form.loginEnabled}

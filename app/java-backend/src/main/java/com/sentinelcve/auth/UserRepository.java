@@ -75,6 +75,10 @@ public class UserRepository {
             """, name, username, email, department, loginEnabled, loginEnabled, id);
     }
 
+    public void setRole(String id, String role) {
+        jdbc.update("UPDATE users SET role = ? WHERE id = ?", role, id);
+    }
+
     /** Sets a new password, invalidates existing logins and clears lockout. */
     public void setPassword(String id, String passwordHash) {
         jdbc.update("""
@@ -102,7 +106,7 @@ public class UserRepository {
 
     public void delete(String id) {
         jdbc.update("DELETE FROM password_reset_tokens WHERE user_id = ?", id);
-        jdbc.update("DELETE FROM users WHERE id = ? AND role <> 'SUPERADMIN'", id);
+        jdbc.update("DELETE FROM users WHERE id = ? AND lower(coalesce(username, '')) <> 'cveadmin'", id);
     }
 
     public void saveResetToken(String tokenHash, String userId, int minutes) {

@@ -1,5 +1,6 @@
 package com.sentinelcve.controller;
 
+import com.sentinelcve.auth.PermissionService;
 import com.sentinelcve.model.NvdApiConfig;
 import com.sentinelcve.service.LogService;
 import com.sentinelcve.service.StateService;
@@ -32,9 +33,12 @@ public class NvdConfigController {
     private final AppState state;
     private final StateService stateService;
     private final LogService logService;
+    private final PermissionService permissions;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
 
-    public NvdConfigController(AppState state, StateService stateService, LogService logService) {
+    public NvdConfigController(AppState state, StateService stateService, LogService logService,
+                               PermissionService permissions) {
+        this.permissions = permissions;
         this.state = state;
         this.stateService = stateService;
         this.logService = logService;
@@ -44,7 +48,9 @@ public class NvdConfigController {
     public ResponseEntity<?> getConfig() {
         synchronized (state.lock) {
             LinkedHashMap<String, Object> response = new LinkedHashMap<>();
-            response.put("apiKey", state.nvdApiConfig.getApiKey());
+            String apiKey = state.nvdApiConfig.getApiKey();
+            // 僅有「檢視」權限時不回傳實際金鑰
+            response.put("apiKey", permissions.canManage("nvd-api") || isBlank(apiKey) ? apiKey : "••••••••");
             response.put("updatedAt", state.nvdApiConfig.getUpdatedAt());
             response.put("usingEnvFallback", isBlank(state.nvdApiConfig.getApiKey()) && !isBlank(System.getenv("NVD_API_KEY")));
             return ResponseEntity.ok(response);

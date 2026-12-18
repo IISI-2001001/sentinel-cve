@@ -197,7 +197,7 @@ curl    http://localhost/api/health    # 預期 {"status":"ok"} 之類的 200 �
 
 ### 1.9 初始化設定
 
-以 `cveadmin` 登入（密碼為 `CVEADMIN_PASSWORD`；未設定則為預設密碼 `cveadmin`，請登入後立即變更）後，到「系統管理」設定 NVD API Key、SMTP、Webhook，並於「組織與使用者管理」建立部門與使用者、開通登入帳號。Cookie 的 `Secure` 旗標依 ALB 傳入的 `X-Forwarded-Proto=https` 自動設定。若忘記 cveadmin 密碼：在伺服器執行 `scripts/reset-cveadmin.sh`，或暫設 `CVEADMIN_RESET_PASSWORD` 後重啟後端。注意：上線後所有 `/api/*`（除 `/api/health`）都需登入，直接呼叫 API 的外部腳本會收到 401。如要沿用舊資料，請見 [§3 還原](#3-備份與還原)。
+以 `cveadmin` 登入（密碼為 `CVEADMIN_PASSWORD`；未設定則為預設密碼 `cveadmin`，請登入後立即變更）後，到「系統管理」設定 NVD API Key、SMTP、Webhook，並於「使用者管理」建立部門與使用者、開通登入帳號。Cookie 的 `Secure` 旗標依 ALB 傳入的 `X-Forwarded-Proto=https` 自動設定。若忘記 cveadmin 密碼：在伺服器執行 `scripts/reset-cveadmin.sh`，或暫設 `CVEADMIN_RESET_PASSWORD` 後重啟後端。注意：上線後所有 `/api/*`（除 `/api/health`）都需登入，直接呼叫 API 的外部腳本會收到 401。如要沿用舊資料，請見 [§3 還原](#3-備份與還原)。
 
 ### 1.10 收尾
 

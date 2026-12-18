@@ -19,6 +19,7 @@ public class Project {
     private String customerName;
     private String contactName; // 客戶窗口姓名
     private String contactEmail; // 客戶窗口 Email
+    private List<Contact> contacts; // 客戶窗口清單（可多位；contactName/contactEmail 為舊欄位，等同第一位）
     private List<String> secondaryContacts;
     private List<String> productIds;
     private List<ProjectProductBinding> productBindings;
@@ -37,4 +38,12 @@ public class Project {
     private boolean notifyCisaKevOnly;
     private String createdAt;
     private String updatedAt;
+
+    @Data
+    @NoArgsConstructor
+    public static class Contact {
+        private String name;
+        private String email;
+        private String note; // 此窗口備註
+    }
 }

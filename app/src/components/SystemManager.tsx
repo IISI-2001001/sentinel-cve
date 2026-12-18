@@ -43,6 +43,8 @@ import { NvdApiKeyManager } from './NvdApiKeyManager';
 import { DbConnectionManager } from './DbConnectionManager';
 import { SystemLogs } from './SystemLogs';
 import { VersionMonitorManager } from './VersionMonitorManager';
+import { RoleManager } from './RoleManager';
+import { useAuth } from '../auth/AuthContext';
 
 interface SystemManagerProps {
   projects: Project[];
@@ -50,7 +52,7 @@ interface SystemManagerProps {
   logs: ScanLog[];
   onRefreshData: () => void;
   onSelectCve: (cveId: string) => void;
-  defaultSubTab?: 'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor';
+  defaultSubTab?: 'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor' | 'roles';
 }
 
 export const SystemManager: React.FC<SystemManagerProps> = ({
@@ -61,9 +63,15 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
   onSelectCve,
   defaultSubTab = 'schedule',
 }) => {
+  const { can } = useAuth();
   const [subTab, setSubTab] = useState<
-    'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor'
+    'schedule' | 'cpe-management' | 'org-directory' | 'email-smtp' | 'teams-notification' | 'nvd-api' | 'db-config' | 'logs' | 'version-monitor' | 'roles'
   >(defaultSubTab);
+  // 僅有「檢視」權限時為唯讀：以 fieldset disabled 停用該功能內所有輸入與按鈕
+  const ro = (feature: string) => !can(feature, 'manage');
+  const fsCls = 'contents';
+  const TAB_ORDER = ['schedule', 'cpe-management', 'version-monitor', 'org-directory', 'roles', 'nvd-api', 'db-config', 'email-smtp', 'logs'];
+  const firstVisible = TAB_ORDER.find((f) => can(f, 'view'));
 
   // Sync defaultSubTab if updated externally
   useEffect(() => {
@@ -71,6 +79,11 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
       setSubTab(defaultSubTab === 'teams-notification' ? 'schedule' : defaultSubTab);
     }
   }, [defaultSubTab]);
+
+  // 目前頁籤沒有權限時改切到第一個有權限的頁籤
+  useEffect(() => {
+    if (!can(subTab, 'view') && firstVisible) setSubTab(firstVisible as typeof subTab);
+  }, [subTab, firstVisible]);
 
   // Email SMTP State
   const [smtpServer, setSmtpServer] = useState(emailConfig?.smtpServer || '');
@@ -410,101 +423,131 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
 
         {/* Sub-Tab Navigation Bar */}
         <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setSubTab('schedule')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'schedule'
-                ? 'bg-white text-emerald-700 shadow-2xs border border-emerald-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Clock className="w-4 h-4 text-emerald-600" />
-            <span>自動排程設定</span>
-          </button>
+          {can('schedule', 'view') && (
+            <button
+              onClick={() => setSubTab('schedule')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'schedule'
+                  ? 'bg-white text-emerald-700 shadow-2xs border border-emerald-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Clock className="w-4 h-4 text-emerald-600" />
+              <span>自動排程設定</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('cpe-management')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'cpe-management'
-                ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Cpu className="w-4 h-4 text-indigo-600" />
-            <span>產品管理</span>
-          </button>
+          {can('cpe-management', 'view') && (
+            <button
+              onClick={() => setSubTab('cpe-management')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'cpe-management'
+                  ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Cpu className="w-4 h-4 text-indigo-600" />
+              <span>產品管理</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('version-monitor')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'version-monitor'
-                ? 'bg-white text-blue-700 shadow-2xs border border-blue-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Layers className="w-4 h-4 text-blue-600" />
-            <span>產品版本監控</span>
-          </button>
+          {can('version-monitor', 'view') && (
+            <button
+              onClick={() => setSubTab('version-monitor')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'version-monitor'
+                  ? 'bg-white text-blue-700 shadow-2xs border border-blue-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Layers className="w-4 h-4 text-blue-600" />
+              <span>產品版本監控</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('org-directory')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'org-directory'
-                ? 'bg-white text-teal-700 shadow-2xs border border-teal-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Building2 className="w-4 h-4 text-teal-600" />
-            <span>組織與使用者管理</span>
-          </button>
+          {can('org-directory', 'view') && (
+            <button
+              onClick={() => setSubTab('org-directory')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'org-directory'
+                  ? 'bg-white text-teal-700 shadow-2xs border border-teal-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Building2 className="w-4 h-4 text-teal-600" />
+              <span>使用者管理</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('nvd-api')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'nvd-api'
-                ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Key className="w-4 h-4 text-amber-600" />
-            <span>NVD API Key</span>
-          </button>
+          {can('roles', 'view') && (
+            <button
+              onClick={() => setSubTab('roles')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'roles'
+                  ? 'bg-white text-rose-700 shadow-2xs border border-rose-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 text-rose-600" />
+              <span>角色與權限</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('db-config')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'db-config'
-                ? 'bg-white text-cyan-700 shadow-2xs border border-cyan-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Database className="w-4 h-4 text-cyan-600" />
-            <span>資料庫連線</span>
-          </button>
+          {can('nvd-api', 'view') && (
+            <button
+              onClick={() => setSubTab('nvd-api')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'nvd-api'
+                  ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Key className="w-4 h-4 text-amber-600" />
+              <span>NVD API Key</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('email-smtp')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'email-smtp'
-                ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Mail className="w-4 h-4 text-amber-600" />
-            <span>全域 Email SMTP</span>
-          </button>
+          {can('db-config', 'view') && (
+            <button
+              onClick={() => setSubTab('db-config')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'db-config'
+                  ? 'bg-white text-cyan-700 shadow-2xs border border-cyan-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Database className="w-4 h-4 text-cyan-600" />
+              <span>資料庫連線</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setSubTab('logs')}
-            className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              subTab === 'logs'
-                ? 'bg-white text-slate-800 shadow-2xs border border-slate-200/60 font-extrabold'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-            }`}
-          >
-            <Terminal className="w-4 h-4 text-slate-600" />
-            <span>系統稽核日誌</span>
-          </button>
+          {can('email-smtp', 'view') && (
+            <button
+              onClick={() => setSubTab('email-smtp')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'email-smtp'
+                  ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Mail className="w-4 h-4 text-amber-600" />
+              <span>全域 Email SMTP</span>
+            </button>
+          )}
+
+          {can('logs', 'view') && (
+            <button
+              onClick={() => setSubTab('logs')}
+              className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                subTab === 'logs'
+                  ? 'bg-white text-slate-800 shadow-2xs border border-slate-200/60 font-extrabold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+              }`}
+            >
+              <Terminal className="w-4 h-4 text-slate-600" />
+              <span>系統稽核日誌</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -531,6 +574,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
           </div>
 
           <form onSubmit={handleSaveScheduleConfig} className="space-y-6">
+            <fieldset disabled={ro('schedule')} className={fsCls}>
             {/* Global Auto Scan Switch */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
               <div className="space-y-0.5">
@@ -686,6 +730,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
                 <span>{isSavingSchedule ? '儲存中...' : '儲存自動排程設定'}</span>
               </button>
             </div>
+                      </fieldset>
           </form>
         </div>
       )}
@@ -705,7 +750,9 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             </div>
           </div>
 
-          <CpeManager />
+          <fieldset disabled={ro('cpe-management')} className={fsCls}>
+            <CpeManager />
+          </fieldset>
         </div>
       )}
 
@@ -721,7 +768,25 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
               統一監控各產品的新版本發布，結果記錄於「產品版本」頁，並以全域 Teams／Email 通知。
             </p>
           </div>
-          <VersionMonitorManager onChanged={onRefreshData} />
+          <fieldset disabled={ro('version-monitor')} className={fsCls}>
+            <VersionMonitorManager onChanged={onRefreshData} />
+          </fieldset>
+        </div>
+      )}
+
+      {/* Sub-Tab View: Roles & Permissions (admin only) */}
+      {subTab === 'roles' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-6">
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+              <ShieldCheck className="w-5 h-5 text-rose-600" />
+              <span>角色與權限 (Roles &amp; Permissions)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              建立角色並設定各系統管理功能的權限（無／檢視／管理），再於「使用者管理」將角色指派給使用者。
+            </p>
+          </div>
+          <RoleManager />
         </div>
       )}
 
@@ -732,7 +797,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-teal-600" />
-                <span>組織與使用者管理 (Organization &amp; Users)</span>
+                <span>使用者管理 (Users)</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 維護「所屬部門」與「專案經理」清單，供「專案管理」的「新增專案」表單以下拉選單方式讀取。
@@ -759,7 +824,9 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             </div>
           </div>
 
-          <NvdApiKeyManager />
+          <fieldset disabled={ro('nvd-api')} className={fsCls}>
+            <NvdApiKeyManager />
+          </fieldset>
         </div>
       )}
 
@@ -778,7 +845,9 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             </div>
           </div>
 
-          <DbConnectionManager />
+          <fieldset disabled={ro('db-config')} className={fsCls}>
+            <DbConnectionManager />
+          </fieldset>
         </div>
       )}
 
@@ -815,6 +884,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
           </div>
 
           <form onSubmit={handleSaveEmailConfig} className="space-y-6">
+            <fieldset disabled={ro('email-smtp')} className={fsCls}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700 uppercase">
@@ -956,6 +1026,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
                 <span>{isSavingEmailConfig ? '儲存中...' : '儲存 Email SMTP 設定'}</span>
               </button>
             </div>
+                      </fieldset>
           </form>
         </div>
       )}

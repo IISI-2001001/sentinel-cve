@@ -216,6 +216,12 @@ export interface ProjectProductBinding {
   cves?: CVEItem[]; // Full snapshot of CVEs found by this binding's most recent scan (per-project/per-version isolated)
 }
 
+export interface ProjectContact {
+  name: string;
+  email: string;
+  note?: string; // 此窗口備註
+}
+
 export interface Project {
   id: string;
   code: string;
@@ -226,7 +232,8 @@ export interface Project {
   ownerEmail: string;
   customerName?: string; // 客戶名稱
   contactName?: string; // 客戶窗口姓名
-  contactEmail?: string; // 客戶窗口 Email
+  contactEmail?: string; // 客戶窗口 Email（舊欄位，等同 contacts[0]，保留相容）
+  contacts?: ProjectContact[]; // 客戶窗口清單（可多位）
   secondaryContacts?: string[];
   productIds: string[];
   productBindings?: ProjectProductBinding[]; // 個別套用到專案之產品與特定版本

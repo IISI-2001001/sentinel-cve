@@ -270,7 +270,7 @@ export const VersionMonitorManager: React.FC<Props> = ({ onChanged }) => {
           {config.emailEnabled &&
             (usersWithEmail.length === 0 ? (
               <p className="text-[11px] text-slate-500">
-                目前「使用者清單」中沒有任何使用者填寫 Email，請先至「組織與使用者管理」設定 Email 後再回來勾選收件人。
+                目前「使用者清單」中沒有任何使用者填寫 Email，請先至「使用者管理」設定 Email 後再回來勾選收件人。
               </p>
             ) : (
               <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl overflow-hidden">

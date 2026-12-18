@@ -26,6 +26,11 @@ public record AppUser(
         return SUPERADMIN.equals(role);
     }
 
+    /** The built-in, undeletable cveadmin account (its role and profile are fixed). */
+    public boolean isCveadmin() {
+        return CVEADMIN_USERNAME.equalsIgnoreCase(username);
+    }
+
     public boolean isLocked() {
         return lockedUntil != null && lockedUntil.isAfter(Instant.now());
     }

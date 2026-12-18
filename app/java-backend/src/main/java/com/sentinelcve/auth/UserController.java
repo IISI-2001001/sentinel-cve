@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-/** User & login-account administration (SUPERADMIN only, enforced in SecurityConfig). */
+/** User & login-account administration (SUPERADMIN only, enforced in SecurityConfig). Roles are assigned here. */
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
@@ -30,12 +30,14 @@ public class UserController {
     private static final Pattern USERNAME = Pattern.compile("^[A-Za-z0-9._+-]{3,64}$");
 
     private final UserRepository users;
+    private final RoleRepository roles;
     private final AuthService authService;
     private final LogService logService;
     private final AppState state;
 
-    public UserController(UserRepository users, AuthService authService, LogService logService, AppState state) {
+    public UserController(UserRepository users, RoleRepository roles, AuthService authService, LogService logService, AppState state) {
         this.users = users;
+        this.roles = roles;
         this.authService = authService;
         this.logService = logService;
         this.state = state;
@@ -56,12 +58,15 @@ public class UserController {
         String username = resolveUsername(trim(b.get("username")), email, loginEnabled);
         String password = b.get("password") == null ? null : String.valueOf(b.get("password"));
         if (name == null) return bad("姓名為必填。");
+        String role = b.containsKey("role") ? trim(b.get("role")) : AppUser.USER;
+        String roleProblem = validateRole(role);
+        if (roleProblem != null) return bad(roleProblem);
         String problem = validateAccount(username, loginEnabled, password, null, true);
         if (problem != null) return bad(problem);
 
         String hash = password != null && !password.isEmpty() ? authService.hash(password) : null;
         try {
-            users.insert("pm-" + System.currentTimeMillis(), name, username, email, department, AppUser.USER,
+            users.insert("pm-" + System.currentTimeMillis(), name, username, email, department, role,
                 loginEnabled && hash != null, hash);
         } catch (DuplicateKeyException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "姓名或帳號已存在。"));
@@ -84,7 +89,17 @@ public class UserController {
         String username = existing.username();
         boolean loginEnabled = existing.loginEnabled();
 
-        if (!existing.isSuperAdmin()) {
+        String role = existing.role();
+        if (!existing.isCveadmin()) {
+            if (b.containsKey("role")) {
+                role = trim(b.get("role"));
+                String roleProblem = validateRole(role);
+                if (roleProblem != null) return bad(roleProblem);
+                AppUser self = AuthController.current();
+                if (self != null && self.id().equals(id) && !java.util.Objects.equals(role, existing.role())) {
+                    return bad("無法變更自己的角色。");
+                }
+            }
             if (b.containsKey("name")) name = trim(b.get("name"));
             if (name == null) return bad("姓名為必填。");
             if (b.containsKey("loginEnabled")) loginEnabled = Boolean.TRUE.equals(b.get("loginEnabled"));
@@ -95,9 +110,11 @@ public class UserController {
         }
         try {
             users.updateProfile(id, name, username, email, department, loginEnabled);
+            if (!java.util.Objects.equals(role, existing.role())) users.setRole(id, role);
         } catch (DuplicateKeyException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "姓名或帳號已存在。"));
         }
+        if (!java.util.Objects.equals(role, existing.role())) audit("變更使用者角色: " + existing.name() + " → " + role);
         audit("編輯使用者: " + existing.name() + (existing.loginEnabled() != loginEnabled ? (loginEnabled ? " (開通登入)" : " (停用登入)") : ""));
         return ResponseEntity.ok(users.findById(id).map(UserController::adminDto).orElse(null));
     }
@@ -126,7 +143,7 @@ public class UserController {
     public ResponseEntity<?> delete(@PathVariable String id, @RequestParam(defaultValue = "false") boolean force) {
         Optional<AppUser> found = users.findById(id);
         if (found.isEmpty()) return ResponseEntity.ok(Map.of("success", true));
-        if (found.get().isSuperAdmin()) {
+        if (found.get().isCveadmin()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "cveadmin 為最高權限帳號,不可刪除。"));
         }
         AppUser self = AuthController.current();
@@ -147,6 +164,12 @@ public class UserController {
         users.delete(id);
         audit("刪除使用者: " + found.get().name());
         return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    private String validateRole(String role) {
+        if (role == null) return "請選擇角色。";
+        if (AppUser.SUPERADMIN.equals(role) || roles.find(role).isPresent()) return null;
+        return "角色不存在。";
     }
 
     private String validateAccount(String username, boolean loginEnabled, String password, String selfId, boolean checkPolicy) {
@@ -199,7 +222,7 @@ public class UserController {
         m.put("loginEnabled", u.loginEnabled());
         m.put("hasPassword", u.passwordHash() != null);
         m.put("locked", u.isLocked());
-        m.put("protectedAccount", u.isSuperAdmin());
+        m.put("protectedAccount", u.isCveadmin());
         m.put("createdAt", u.createdAt() != null ? u.createdAt().toString() : null);
         m.put("lastLoginAt", u.lastLoginAt() != null ? u.lastLoginAt().toString() : null);
         return m;

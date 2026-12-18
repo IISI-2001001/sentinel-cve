@@ -66,7 +66,7 @@ function AuthGate() {
 }
 
 function MainApp() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, can, canAccessSystem, logout } = useAuth();
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [systemSubTab, setSystemSubTab] = useState<
@@ -115,12 +115,12 @@ function MainApp() {
       const [resProd, resPrj, resEmail, resCve, resNotif, resRule, resWh, resLogs] = await Promise.all([
         fetchJson('/api/products'),
         fetchJson('/api/projects'),
-        isAdmin ? fetchJson('/api/email/config') : Promise.resolve(null),
+        can('email-smtp') ? fetchJson('/api/email/config') : Promise.resolve(null),
         fetchJson('/api/cves'),
         fetchJson('/api/alerts'),
         fetchJson('/api/rules'),
         fetchJson('/api/webhooks'),
-        isAdmin ? fetchJson('/api/logs') : Promise.resolve(null),
+        can('logs') ? fetchJson('/api/logs') : Promise.resolve(null),
       ]);
 
       if (Array.isArray(resProd)) setProducts(resProd);
@@ -205,7 +205,7 @@ function MainApp() {
           onSelectCve={(cveId) => setSelectedCveId(cveId)}
           onRefreshData={reloadServerData}
           user={user!}
-          isAdmin={isAdmin}
+          isAdmin={user?.role === 'SUPERADMIN'}
           unseenVersionCount={unseenVersionCount}
           onLogout={logout}
           onChangePassword={() => setShowChangePassword(true)}
@@ -245,11 +245,11 @@ function MainApp() {
                 if (tab === 'projects') {
                   setActiveTab('projects');
                 } else if (tab === 'logs') {
-                  if (!isAdmin) return;
+                  if (!can('logs')) return;
                   setSystemSubTab('logs');
                   setActiveTab('system-management');
                 } else {
-                  if (tab === 'system-management' && !isAdmin) return;
+                  if (tab === 'system-management' && !canAccessSystem) return;
                   setActiveTab(tab);
                 }
               }}
@@ -267,7 +267,7 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'system-management' && isAdmin && (
+          {activeTab === 'system-management' && canAccessSystem && (
             <SystemManager
               projects={projects}
               emailConfig={emailConfig}
@@ -282,7 +282,7 @@ function MainApp() {
             <VersionFeed
               events={versionEvents}
               lastRunAt={versionLastRunAt}
-              isAdmin={isAdmin}
+              isAdmin={can('version-monitor')}
               onGoSystem={() => {
                 setSystemSubTab('version-monitor');
                 setActiveTab('system-management');
