@@ -318,7 +318,7 @@ public class PersistenceRepository {
     private static final String PM_COLUMNS = "id, name, email, username, department, role, login_enabled, created_at";
 
     public List<java.util.Map<String, Object>> listProjectManagers() {
-        return jdbc.query("SELECT " + PM_COLUMNS + " FROM users WHERE role = 'USER' ORDER BY name ASC", orgEntryMapperWithEmail());
+        return jdbc.query("SELECT " + PM_COLUMNS + " FROM users WHERE lower(coalesce(username, '')) <> 'cveadmin' ORDER BY name ASC", orgEntryMapperWithEmail());
     }
 
     public java.util.Map<String, Object> addProjectManager(String name, String email) {
@@ -334,9 +334,9 @@ public class PersistenceRepository {
 
     public java.util.Map<String, Object> updateProjectManager(String id, String name, String email) {
         if (name != null) {
-            jdbc.update("UPDATE users SET name = ?, email = ? WHERE id = ? AND role = 'USER'", name, email, id);
+            jdbc.update("UPDATE users SET name = ?, email = ? WHERE id = ? AND lower(coalesce(username, '')) <> 'cveadmin'", name, email, id);
         } else {
-            jdbc.update("UPDATE users SET email = ? WHERE id = ? AND role = 'USER'", email, id);
+            jdbc.update("UPDATE users SET email = ? WHERE id = ? AND lower(coalesce(username, '')) <> 'cveadmin'", email, id);
         }
         List<java.util.Map<String, Object>> rows = jdbc.query(
             "SELECT " + PM_COLUMNS + " FROM users WHERE id = ?", orgEntryMapperWithEmail(), id);
@@ -344,7 +344,7 @@ public class PersistenceRepository {
     }
 
     public void deleteProjectManager(String id) {
-        jdbc.update("DELETE FROM users WHERE id = ? AND role = 'USER'", id);
+        jdbc.update("DELETE FROM users WHERE id = ? AND lower(coalesce(username, '')) <> 'cveadmin'", id);
     }
 
     private RowMapper<java.util.Map<String, Object>> orgEntryMapperWithEmail() {

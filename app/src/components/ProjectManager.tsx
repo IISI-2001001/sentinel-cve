@@ -1913,7 +1913,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 {prj.notifyEmail && (
                   orgUsers.filter((u) => u.email).length === 0 ? (
                     <p className="text-[11px] text-slate-500">
-                      目前「使用者清單」中沒有任何使用者填寫 Email，請先前往「系統管理 &gt; 組織清單管理」設定使用者 Email 後再回來勾選收件人。
+                      目前「使用者清單」中沒有任何使用者填寫 Email，請先前往「系統管理 &gt; 使用者管理」設定使用者 Email 後再回來勾選收件人。
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl overflow-hidden">

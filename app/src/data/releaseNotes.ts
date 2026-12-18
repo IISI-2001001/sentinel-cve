@@ -9,6 +9,13 @@ export interface ReleaseNote {
 // 每次升版（app/package.json）時，在陣列最前面新增一筆。
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: '0.1.5',
+    date: '2026-12-18',
+    items: [
+      { type: '修正', text: '被指派自訂角色的使用者，未出現在專案 Email 通知收件人與專案經理名單，且無法於「使用者管理」編輯/刪除' },
+    ],
+  },
+  {
     version: '0.1.4',
     date: '2026-12-18',
     items: [
