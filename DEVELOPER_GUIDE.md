@@ -55,7 +55,7 @@ Spring Boot app（`java-backend/` / `sentinel-cve-server.jar`）
 | `src/components/SystemLogs.tsx` | 稽核日誌顯示、狀態與類型篩選。 |
 | `src/components/CveDetailModal.tsx` | CVE 詳細資訊、CVSS vector、KEV 與參考連結。 |
 | `src/components/TicketDetailModal.tsx` | 工單詳情、狀態變更與 Markdown 匯出。 |
-| `src/components/Documentation.tsx` | 系統內建使用手冊、名詞、資料來源、SOP、流程與 FAQ。 |
+| `src/components/Documentation.tsx` | 系統內建使用手冊、名詞、資料來源、SOP、流程與 FAQ；第一個頁籤「版本更新內容」讀取 `src/data/releaseNotes.ts`（升版時須在陣列最前面新增一筆，版號需與 `package.json` 一致）。 |
 | `src/index.css` | Tailwind CSS 入口與全域視覺樣式。 |
 | `vite.config.ts` | React/Tailwind Vite plugin、開發建置設定。 |
 | `tsconfig.json` | TypeScript 編譯與型別檢查設定。 |

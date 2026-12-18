@@ -30,9 +30,17 @@ import {
   Activity,
 } from 'lucide-react';
 
+import { releaseNotes, ReleaseNoteType } from '../data/releaseNotes';
+
 export const Documentation: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'glossary' | 'sources' | 'sop' | 'workflow' | 'faq'>('glossary');
+  const [activeTab, setActiveTab] = useState<'releases' | 'glossary' | 'sources' | 'sop' | 'workflow' | 'faq'>('releases');
+  const [releaseFilter, setReleaseFilter] = useState<'all' | ReleaseNoteType>('all');
+  const releaseTypeStyle: Record<ReleaseNoteType, string> = {
+    新增: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    調整: 'bg-amber-50 text-amber-700 border-amber-200',
+    修正: 'bg-rose-50 text-rose-700 border-rose-200',
+  };
 
   // Term Glossary Data
   const terms = [
@@ -161,6 +169,16 @@ export const Documentation: React.FC = () => {
         {/* Tab Navigation */}
         <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80 overflow-x-auto">
           <button
+            onClick={() => setActiveTab('releases')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              activeTab === 'releases'
+                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            🆕 版本更新內容
+          </button>
+          <button
             onClick={() => setActiveTab('glossary')}
             className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
               activeTab === 'glossary'
@@ -212,6 +230,71 @@ export const Documentation: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* View 0: Release Notes */}
+      {activeTab === 'releases' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-slate-600">
+              目前版本 <span className="font-mono font-extrabold text-blue-700">v{__APP_VERSION__}</span>・共 {releaseNotes.length} 個版本
+            </div>
+            <div className="flex items-center gap-1 text-[11px] font-bold">
+              {(['all', '新增', '調整', '修正'] as const).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setReleaseFilter(f)}
+                  className={`px-2.5 py-1 rounded-full border ${
+                    releaseFilter === f
+                      ? 'bg-slate-800 text-white border-slate-800'
+                      : f === 'all'
+                      ? 'bg-white text-slate-600 border-slate-200'
+                      : releaseTypeStyle[f]
+                  }`}
+                >
+                  {f === 'all' ? '全部' : f}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative pl-6 border-l-2 border-slate-200 space-y-6">
+            {releaseNotes
+              .map((rel) => ({ ...rel, items: rel.items.filter((i) => releaseFilter === 'all' || i.type === releaseFilter) }))
+              .filter((rel) => rel.items.length > 0)
+              .map((rel) => {
+                const isCurrent = rel.version === __APP_VERSION__;
+                return (
+                  <div key={rel.version} className="relative bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+                    <span
+                      className={`absolute -left-[33px] top-6 w-4 h-4 rounded-full ring-4 ${
+                        isCurrent ? 'bg-blue-600 ring-blue-100' : 'bg-slate-300 ring-slate-100'
+                      }`}
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-base font-extrabold text-slate-900">v{rel.version}</span>
+                      {isCurrent && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white">目前版本</span>
+                      )}
+                      <span className="text-xs text-slate-400">{rel.date}</span>
+                    </div>
+                    <ul className="mt-3 space-y-1.5 text-xs">
+                      {rel.items.map((item, idx) => (
+                        <li key={idx}>
+                          <span
+                            className={`inline-block w-10 text-center text-[10px] font-bold rounded border mr-2 ${releaseTypeStyle[item.type]}`}
+                          >
+                            {item.type}
+                          </span>
+                          {item.text}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* View 1: Glossary */}
       {activeTab === 'glossary' && (
@@ -682,6 +765,7 @@ export const Documentation: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">系統說明與專業名詞 (System Documentation)</h3>
               </div>
               <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
+                <li><strong>版本更新內容：</strong>依版本列出每次升版新增、調整與修正的項目。</li>
                 <li><strong>專業名詞解釋：</strong>收錄 CVE、CPE、CVSS、CISA KEV、EPSS、SLA 與 Ticket 名詞繁體中文對照。</li>
                 <li><strong>資料來源與查找：</strong>詳列 NIST NVD、CISA KEV、OSV.dev 等權威數據來源與 4 種實作查找方法。</li>
                 <li><strong>通知與處置流程與 FAQ：</strong>說明掃描、篩選、Teams 通知、派單、解決、結案及停止通知的實際運作。</li>

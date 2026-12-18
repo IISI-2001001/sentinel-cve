@@ -1,0 +1,37 @@
+export type ReleaseNoteType = '新增' | '調整' | '修正';
+
+export interface ReleaseNote {
+  version: string;
+  date: string;
+  items: { type: ReleaseNoteType; text: string }[];
+}
+
+// 每次升版（app/package.json）時，在陣列最前面新增一筆。
+export const releaseNotes: ReleaseNote[] = [
+  {
+    version: '0.1.2',
+    date: '2026-12-17',
+    items: [
+      { type: '新增', text: '專案批次新增產品改為「產品 × 部署環境」矩陣，可一次設定多個產品與多個環境' },
+      { type: '調整', text: '批次新增的產品下拉選單預設為「請選擇產品」' },
+    ],
+  },
+  {
+    version: '0.1.1',
+    date: '2026-12-17',
+    items: [
+      { type: '新增', text: '專案新增「客戶名稱」與「窗口資訊（姓名、Mail）」欄位' },
+      { type: '修正', text: '新增產品後，專案內無法立即選到該產品' },
+      { type: '修正', text: '同一產品套用到多個環境時，只會出現在其中一個環境' },
+    ],
+  },
+  {
+    version: '0.1.0',
+    date: '2026-12-17',
+    items: [
+      { type: '新增', text: '登入功能（帳號密碼、Email 忘記密碼、cveadmin 與一般使用者角色）' },
+      { type: '調整', text: '「組織與使用者管理」整合使用者清單與登入帳號；密碼規則為 8 字元以上且含大小寫與符號' },
+      { type: '新增', text: '左上角顯示系統版號' },
+    ],
+  },
+];
