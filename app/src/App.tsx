@@ -89,7 +89,6 @@ function MainApp() {
   ).length;
 
   const [selectedCveId, setSelectedCveId] = useState<string | null>(null);
-  const [isScanning, setIsScanning] = useState<boolean>(false);
   const [operationNotice, setOperationNotice] = useState<{ success: boolean; message: string } | null>(null);
   const [dbConnected, setDbConnected] = useState<boolean>(true);
 
@@ -156,29 +155,6 @@ function MainApp() {
     if (activeTab === 'projects') reloadServerData();
   }, [activeTab]);
 
-  const handleTriggerScan = async () => {
-    setIsScanning(true);
-    try {
-      const res = await fetch('/api/cves/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      await requireOk(res);
-      const result = await res.json();
-      await reloadServerData();
-      showOperationNotice(
-        !result.errors?.length,
-        `掃描完成：成功 ${result.scannedCount} 項、失敗 ${result.errors?.length || 0} 項，新增 ${result.alertsTriggered} 則警報。${result.errors?.[0] ? ` ${result.errors[0].productName}: ${result.errors[0].error}` : ''}`,
-      );
-    } catch (err: any) {
-      console.error('Scan error:', err);
-      showOperationNotice(false, `掃描失敗：${err?.message || '未知錯誤'}`);
-    } finally {
-      setIsScanning(false);
-    }
-  };
-
   const handleAcknowledgeAlert = async (id: string) => {
     await fetch(`/api/alerts/${id}/acknowledge`, { method: 'POST' });
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, status: 'ACKNOWLEDGED' } : n)));
@@ -199,11 +175,8 @@ function MainApp() {
           setActiveTab={setActiveTab}
           notifications={notifications}
           products={products}
-          isScanning={isScanning}
-          onTriggerScan={handleTriggerScan}
           onAcknowledgeAlert={handleAcknowledgeAlert}
           onSelectCve={(cveId) => setSelectedCveId(cveId)}
-          onRefreshData={reloadServerData}
           user={user!}
           isAdmin={user?.role === 'SUPERADMIN'}
           unseenVersionCount={unseenVersionCount}
@@ -238,8 +211,6 @@ function MainApp() {
               cves={cves}
               notifications={notifications}
               projects={projects}
-              isScanning={isScanning}
-              onTriggerScan={handleTriggerScan}
               onSelectCve={(cveId) => setSelectedCveId(cveId)}
               onNavigateTab={(tab) => {
                 if (tab === 'projects') {

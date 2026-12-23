@@ -129,6 +129,11 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
   const [isRunningScheduleNow, setIsRunningScheduleNow] = useState(false);
   const [isCheckingCpeNow, setIsCheckingCpeNow] = useState(false);
   const [scheduleSuccessNotice, setScheduleSuccessNotice] = useState<string | null>(null);
+  // Snapshot of the last saved editable schedule fields, used to show the "unsaved changes" hint.
+  const scheduleEditKey = (c: ScheduleConfig) =>
+    JSON.stringify([c.enabled, c.intervalMinutes, !!c.cpeAutoUpdateEnabled, c.cpeUpdateIntervalMinutes ?? 1440]);
+  const [savedScheduleKey, setSavedScheduleKey] = useState<string | null>(null);
+  const scheduleDirty = savedScheduleKey !== null && scheduleEditKey(scheduleConfig) !== savedScheduleKey;
 
   // Teams Config State
   const [teamsConfig, setTeamsConfig] = useState<TeamsNotificationConfig>({
@@ -184,6 +189,9 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
 
         if (scheduleRes.ok) {
           const data = await scheduleRes.json();
+          setSavedScheduleKey(
+            scheduleEditKey({ ...scheduleConfig, ...data } as ScheduleConfig),
+          );
           setScheduleConfig((prev) => ({
             ...prev,
             ...data,
@@ -234,6 +242,7 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       setScheduleConfig((prev) => ({ ...prev, ...data }));
+      setSavedScheduleKey(scheduleEditKey({ ...scheduleConfig, ...data } as ScheduleConfig));
       setScheduleSuccessNotice('已儲存自動排程設定');
       onRefreshData();
     } catch (error: any) {
@@ -558,10 +567,10 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
                 <Clock className="w-5 h-5 text-emerald-600" />
-                <span>系統自動排程掃描設定 (Auto Scan Scheduler)</span>
+                <span>自動排程設定</span>
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                設定後端背景常駐 Cron 與週期性自動資安檢測管道，第一時間發現潛在 CVE 威脅。
+              <p className="text-xs text-slate-500 mt-1">
+                設定後端背景排程，定期掃描弱點並更新 CPE 對照，第一時間發現潛在 CVE 威脅。
               </p>
             </div>
 
@@ -575,97 +584,97 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
 
           <form onSubmit={handleSaveScheduleConfig} className="space-y-6">
             <fieldset disabled={ro('schedule')} className={fsCls}>
-            {/* Global Auto Scan Switch */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div className="space-y-0.5">
-                <div className="font-bold text-sm text-slate-900 flex items-center space-x-2">
-                  <Radio className="w-4 h-4 text-emerald-600" />
-                  <span>全域自動定期資安掃描引擎</span>
+            {/* Section 1: vulnerability scan schedule */}
+            <section className="border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="flex items-center justify-between gap-4 px-5 py-4 bg-emerald-50/60 border-b border-slate-200">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-sm text-slate-900 flex items-center space-x-2">
+                    <Radio className="w-4 h-4 text-emerald-600" />
+                    <span>全域弱點掃描排程</span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    依週期自動向 NIST NVD 與 OSV 資料庫核驗所有專案已套用的產品。
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500">
-                  開啟後系統將依據所設定之週期時間，自動向 NIST NVD 與 OSV 資料庫發起漏洞核驗。
-                </p>
-              </div>
 
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={scheduleConfig.enabled}
-                  onChange={(e) => setScheduleConfig({ ...scheduleConfig, enabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
-            </div>
-
-            {/* Scan Frequency & Scope */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  掃描執行週期 Frequency
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={scheduleConfig.enabled}
+                    onChange={(e) => setScheduleConfig({ ...scheduleConfig, enabled: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
                 </label>
-                <select
-                  value={scheduleConfig.intervalMinutes}
-                  onChange={(e) =>
-                    setScheduleConfig({ ...scheduleConfig, intervalMinutes: Number(e.target.value) })
-                  }
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-emerald-500 shadow-2xs"
-                >
-                  <option value={15}>每 15 分鐘 (高頻密集監控)</option>
-                  <option value={30}>每 30 分鐘 (預設推薦)</option>
-                  <option value={60}>每 1 小時 (標準企業規格)</option>
-                  <option value={360}>每 6 小時 (日定時檢測)</option>
-                  <option value={1440}>每 24 小時 / 每日夜間</option>
-                </select>
               </div>
-            </div>
 
-            {/* Cron Expression Display */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
-              <div className="flex items-center space-x-2 font-mono text-slate-700">
-                <Calendar className="w-4 h-4 text-emerald-600" />
-                <span>Cron 表達式: <code className="bg-white px-2 py-0.5 rounded border border-slate-300 font-bold text-emerald-700">{scheduleConfig.cronExpression || '*/30 * * * *'}</code></span>
-              </div>
-              <span className="text-[11px] text-slate-500">自動由週期轉換</span>
-            </div>
-
-            {/* Run Indicator */}
-            <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="space-y-1 font-mono">
-                <div className="text-emerald-900 font-bold flex items-center space-x-1.5">
-                  <Clock className="w-4 h-4 text-emerald-600" />
-                  <span>上次執行時間: {scheduleConfig.lastRunAt ? new Date(scheduleConfig.lastRunAt).toLocaleString('zh-TW') : '尚未執行'}</span>
+              <div className="p-5 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">執行週期</label>
+                    <select
+                      value={scheduleConfig.intervalMinutes}
+                      onChange={(e) =>
+                        setScheduleConfig({ ...scheduleConfig, intervalMinutes: Number(e.target.value) })
+                      }
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-emerald-500 shadow-2xs"
+                    >
+                      <option value={15}>每 15 分鐘 (高頻密集監控)</option>
+                      <option value={30}>每 30 分鐘 (預設推薦)</option>
+                      <option value={60}>每 1 小時 (標準企業規格)</option>
+                      <option value={360}>每 6 小時 (日定時檢測)</option>
+                      <option value={1440}>每 24 小時 / 每日夜間</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Cron 表達式 <span className="font-normal text-slate-400">(由週期自動轉換)</span>
+                    </label>
+                    <div className="border border-slate-200 bg-slate-50 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-emerald-700">
+                      {scheduleConfig.cronExpression || '*/30 * * * *'}
+                    </div>
+                  </div>
                 </div>
-                <div className="text-emerald-800 font-medium">
-                  下一次預計執行時間: {scheduleConfig.nextRunAt ? new Date(scheduleConfig.nextRunAt).toLocaleString('zh-TW') : '計算中'}
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                  <dl className="grid grid-cols-2 gap-x-8 gap-y-1 text-xs">
+                    <div>
+                      <dt className="text-slate-500">上次執行</dt>
+                      <dd className="font-mono font-bold text-slate-900 mt-0.5">{scheduleConfig.lastRunAt ? new Date(scheduleConfig.lastRunAt).toLocaleString('zh-TW') : '尚未執行'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">下次預計</dt>
+                      <dd className="font-mono font-bold text-slate-900 mt-0.5">{scheduleConfig.nextRunAt ? new Date(scheduleConfig.nextRunAt).toLocaleString('zh-TW') : '計算中'}</dd>
+                    </div>
+                  </dl>
+
+                  <button
+                    type="button"
+                    onClick={handleRunScheduleNow}
+                    disabled={isRunningScheduleNow}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0 self-start md:self-auto"
+                  >
+                    <Play className={`w-3.5 h-3.5 ${isRunningScheduleNow ? 'animate-spin' : ''}`} />
+                    <span>{isRunningScheduleNow ? '執行排程掃描中...' : '🚀 立即手動觸發一次排程掃描'}</span>
+                  </button>
                 </div>
               </div>
+            </section>
 
-              <button
-                type="button"
-                onClick={handleRunScheduleNow}
-                disabled={isRunningScheduleNow}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0 self-start sm:self-auto"
-              >
-                <Play className={`w-3.5 h-3.5 ${isRunningScheduleNow ? 'animate-spin' : ''}`} />
-                <span>{isRunningScheduleNow ? '執行排程掃描中...' : '🚀 立即手動觸發一次排程掃描'}</span>
-              </button>
-            </div>
-
-            {/* CPE Auto Update Schedule */}
-            <div className="pt-2 border-t border-slate-200 space-y-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+            {/* Section 2: CPE auto update schedule */}
+            <section className="border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="flex items-center justify-between gap-4 px-5 py-4 bg-indigo-50/60 border-b border-slate-200">
                 <div className="space-y-0.5">
                   <div className="font-bold text-sm text-slate-900 flex items-center space-x-2">
                     <Cpu className="w-4 h-4 text-indigo-600" />
                     <span>CPE 對照自動更新排程</span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    開啟後系統將依所設定週期，自動檢查「產品管理」頁面已儲存的每個產品是否有 NVD 新增的 CPE 識別碼，並自動更新對照快取。
+                    定期檢查「產品管理」已儲存的產品是否有 NVD 新增的 CPE 識別碼，並自動更新對照快取。
                   </p>
                 </div>
 
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={!!scheduleConfig.cpeAutoUpdateEnabled}
@@ -676,58 +685,60 @@ export const SystemManager: React.FC<SystemManagerProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
-                    CPE 檢查執行週期 Frequency
-                  </label>
-                  <select
-                    value={scheduleConfig.cpeUpdateIntervalMinutes ?? 1440}
-                    onChange={(e) =>
-                      setScheduleConfig({ ...scheduleConfig, cpeUpdateIntervalMinutes: Number(e.target.value) })
-                    }
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-indigo-500 shadow-2xs"
+              <div className="p-5 space-y-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">檢查週期</label>
+                    <select
+                      value={scheduleConfig.cpeUpdateIntervalMinutes ?? 1440}
+                      onChange={(e) =>
+                        setScheduleConfig({ ...scheduleConfig, cpeUpdateIntervalMinutes: Number(e.target.value) })
+                      }
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-indigo-500 shadow-2xs"
+                    >
+                      <option value={360}>每 6 小時</option>
+                      <option value={720}>每 12 小時</option>
+                      <option value={1440}>每 24 小時 / 每日 (預設推薦)</option>
+                      <option value={10080}>每 7 天 / 每週</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                  <dl className="grid grid-cols-2 gap-x-8 gap-y-1 text-xs">
+                    <div>
+                      <dt className="text-slate-500">上次檢查</dt>
+                      <dd className="font-mono font-bold text-slate-900 mt-0.5">{scheduleConfig.cpeLastRunAt ? new Date(scheduleConfig.cpeLastRunAt).toLocaleString('zh-TW') : '尚未執行'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">下次預計</dt>
+                      <dd className="font-mono font-bold text-slate-900 mt-0.5">{scheduleConfig.cpeNextRunAt ? new Date(scheduleConfig.cpeNextRunAt).toLocaleString('zh-TW') : '計算中'}</dd>
+                    </div>
+                  </dl>
+
+                  <button
+                    type="button"
+                    onClick={handleCheckCpeUpdatesNow}
+                    disabled={isCheckingCpeNow}
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0 self-start md:self-auto"
                   >
-                    <option value={360}>每 6 小時</option>
-                    <option value={720}>每 12 小時</option>
-                    <option value={1440}>每 24 小時 / 每日 (預設推薦)</option>
-                    <option value={10080}>每 7 天 / 每週</option>
-                  </select>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isCheckingCpeNow ? 'animate-spin' : ''}`} />
+                    <span>{isCheckingCpeNow ? '檢查中...' : '🔍 立即檢查所有產品的新 CPE'}</span>
+                  </button>
                 </div>
               </div>
-
-              <div className="p-4 bg-indigo-50/60 border border-indigo-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div className="space-y-1 font-mono">
-                  <div className="text-indigo-900 font-bold flex items-center space-x-1.5">
-                    <Clock className="w-4 h-4 text-indigo-600" />
-                    <span>上次檢查時間: {scheduleConfig.cpeLastRunAt ? new Date(scheduleConfig.cpeLastRunAt).toLocaleString('zh-TW') : '尚未執行'}</span>
-                  </div>
-                  <div className="text-indigo-800 font-medium">
-                    下一次預計檢查時間: {scheduleConfig.cpeNextRunAt ? new Date(scheduleConfig.cpeNextRunAt).toLocaleString('zh-TW') : '計算中'}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCheckCpeUpdatesNow}
-                  disabled={isCheckingCpeNow}
-                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center space-x-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0 self-start sm:self-auto"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isCheckingCpeNow ? 'animate-spin' : ''}`} />
-                  <span>{isCheckingCpeNow ? '檢查中...' : '🔍 立即檢查所有產品的新 CPE'}</span>
-                </button>
-              </div>
-            </div>
+            </section>
 
             {/* Actions */}
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end">
+            <div className="sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-4 bg-white/95 backdrop-blur border-t border-slate-200 rounded-b-2xl flex items-center justify-end gap-4">
+              {scheduleDirty && <span className="text-[11px] font-bold text-amber-600">● 有尚未儲存的變更</span>}
               <button
                 type="submit"
-                disabled={isSavingSchedule}
+                disabled={isSavingSchedule || !scheduleDirty}
                 className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center space-x-2 shadow-md transition-all disabled:opacity-50"
               >
                 <Check className="w-4 h-4" />
-                <span>{isSavingSchedule ? '儲存中...' : '儲存自動排程設定'}</span>
+                <span>{isSavingSchedule ? '儲存中...' : '儲存設定'}</span>
               </button>
             </div>
                       </fieldset>

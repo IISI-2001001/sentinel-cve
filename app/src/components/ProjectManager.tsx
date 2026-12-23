@@ -67,6 +67,25 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
     'general' | 'environments' | 'notifications' | 'products' | 'vulnerabilities'
   >('general');
 
+  // "通知管道與頻率設定" tab: edits are held as a draft and only sent when 「儲存設定」 is pressed.
+  type NotifyDraft = {
+    cveNotifyEnabled: boolean;
+    cveNotifyFrequency: string;
+    teamsNotifyEnabled: boolean;
+    teamsWebhookUrl: string;
+    notifyEmail: boolean;
+    notifyEmailRecipientIds: string[];
+    notifyMinCvss: number;
+    notifyCisaKevOnly: boolean;
+  };
+  const [notifyDraft, setNotifyDraft] = useState<NotifyDraft | null>(null);
+  const [isSavingNotify, setIsSavingNotify] = useState(false);
+  const [notifySaveNotice, setNotifySaveNotice] = useState<string | null>(null);
+  useEffect(() => {
+    setNotifyDraft(null);
+    setNotifySaveNotice(null);
+  }, [activeProjectDetail?.id]);
+
   // "使用產品清單" tab: environment filter (tabs generated from project's deploymentEnvironments) + table sorting
   const [productsEnvFilter, setProductsEnvFilter] = useState<string>('ALL');
   type ProductsSortKey = 'name' | 'version' | 'latestVersion' | 'environment' | 'cveCount' | 'lastScanned';
@@ -1103,10 +1122,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         ({ id: binding.productId, name: binding.productName, vendor: binding.vendor } as MonitoredProduct),
     }));
     const prjTickets = tickets.filter((t) => t.projectId === prj.id);
-    const activeTicketsCount = prjTickets.filter((t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
     const resolvedTicketsCount = prjTickets.filter((t) => t.status === 'RESOLVED').length;
     const closedTicketsCount = prjTickets.filter((t) => t.status === 'CLOSED').length;
-    const waivedTicketsCount = prjTickets.filter((t) => t.status === 'WAIVED').length;
 
     // CVE candidates are aggregated from each product binding's own latest-scan snapshot
     // (binding.cves), not from a global fuzzy name/vendor match — this correctly isolates
@@ -1123,6 +1140,65 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
       return Array.from(merged.values());
     })();
     const maxProjectCvss = prjCves.reduce((max, cve) => Math.max(max, Number(cve.cvss?.baseScore) || 0), 0);
+    const prjKevCount = prjCves.filter((cve) => cve.cisaKev).length;
+
+    const savedNotify: NotifyDraft = {
+      cveNotifyEnabled: prj.cveNotifyEnabled !== false,
+      cveNotifyFrequency: prj.cveNotifyFrequency || prj.notifyFrequency || 'REALTIME',
+      teamsNotifyEnabled: prj.teamsNotifyEnabled !== false,
+      teamsWebhookUrl: prj.teamsWebhookUrl || '',
+      notifyEmail: !!prj.notifyEmail,
+      notifyEmailRecipientIds: prj.notifyEmailRecipientIds || [],
+      notifyMinCvss: prj.notifyMinCvss ?? 7.0,
+      notifyCisaKevOnly: !!prj.notifyCisaKevOnly,
+    };
+    const draft: NotifyDraft = notifyDraft ?? savedNotify;
+    const notifyDirty = notifyDraft !== null && JSON.stringify(notifyDraft) !== JSON.stringify(savedNotify);
+    const patchDraft = (patch: Partial<NotifyDraft>) => {
+      setNotifySaveNotice(null);
+      setNotifyDraft({ ...draft, ...patch });
+    };
+    const confirmDiscardNotify = () =>
+      !(activeDetailSubTab === 'notifications' && notifyDirty) ||
+      window.confirm('通知管道與頻率設定有尚未儲存的變更，確定要離開並捨棄嗎？');
+    const switchDetailTab = (tab: typeof activeDetailSubTab) => {
+      if (tab === activeDetailSubTab) return;
+      if (!confirmDiscardNotify()) return;
+      setNotifyDraft(null);
+      setActiveDetailSubTab(tab);
+    };
+    const handleSaveNotify = async () => {
+      setIsSavingNotify(true);
+      setNotifySaveNotice(null);
+      try {
+        const body: Record<string, unknown> = { ...draft };
+        if (draft.cveNotifyFrequency !== savedNotify.cveNotifyFrequency) {
+          body.cveNotifyNextRunAt = new Date().toISOString();
+        }
+        const res = await fetch(`/api/projects/${prj.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const updated = await res.json();
+        setActiveProjectDetail(updated);
+        setNotifyDraft(null);
+        setNotifySaveNotice('已儲存通知設定');
+        onRefreshData();
+      } catch (error: any) {
+        setNotifySaveNotice(`儲存失敗：${error?.message || '未知錯誤'}`);
+      } finally {
+        setIsSavingNotify(false);
+      }
+    };
+    const frequencyOptionLabel: Record<string, string> = {
+      REALTIME: '⚡ 即時',
+      EVERY_15_MIN: '⏱️ 每 15 分鐘',
+      HOURLY: '🕐 每小時',
+      DAILY: '📅 每日',
+      WEEKLY: '📆 每週',
+    };
 
     const filteredPrjCves = prjCves.filter((cve) => {
       const q = vulnSearchTerm.toLowerCase();
@@ -1147,7 +1223,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
           <div className="space-y-1">
             <div className="flex items-center space-x-2 text-xs text-slate-500">
               <button
-                onClick={() => setActiveProjectDetail(null)}
+                onClick={() => { if (confirmDiscardNotify()) { setNotifyDraft(null); setActiveProjectDetail(null); } }}
                 className="hover:text-blue-600 font-bold flex items-center space-x-1 text-slate-600 transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -1174,7 +1250,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         {/* Level 2 Sub-Tabs Navigation */}
         <div className="flex items-center space-x-1 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 overflow-x-auto no-scrollbar">
           <button
-            onClick={() => setActiveDetailSubTab('general')}
+            onClick={() => switchDetailTab('general')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               activeDetailSubTab === 'general'
                 ? 'bg-white text-blue-700 shadow-2xs border border-blue-200 font-extrabold'
@@ -1185,7 +1261,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <span>1. 專案基本資訊</span>
           </button>
           <button
-            onClick={() => setActiveDetailSubTab('environments')}
+            onClick={() => switchDetailTab('environments')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               activeDetailSubTab === 'environments'
                 ? 'bg-white text-emerald-700 shadow-2xs border border-emerald-200 font-extrabold'
@@ -1196,7 +1272,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <span>2. 部署環境設定 ({(prj.deploymentEnvironments || []).length})</span>
           </button>
           <button
-            onClick={() => setActiveDetailSubTab('products')}
+            onClick={() => switchDetailTab('products')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               activeDetailSubTab === 'products'
                 ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200 font-extrabold'
@@ -1207,7 +1283,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <span>3. 使用產品清單 ({prjRows.length})</span>
           </button>
           <button
-            onClick={() => setActiveDetailSubTab('notifications')}
+            onClick={() => switchDetailTab('notifications')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               activeDetailSubTab === 'notifications'
                 ? 'bg-white text-amber-700 shadow-2xs border border-amber-200 font-extrabold'
@@ -1218,7 +1294,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <span>4. 通知管道與頻率設定</span>
           </button>
           <button
-            onClick={() => setActiveDetailSubTab('vulnerabilities')}
+            onClick={() => switchDetailTab('vulnerabilities')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
               activeDetailSubTab === 'vulnerabilities'
                 ? 'bg-white text-rose-700 shadow-2xs border border-rose-200 font-extrabold'
@@ -1260,26 +1336,23 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <span>綁定監控產品</span>
                 <Layers className="w-4 h-4 text-blue-600" />
               </div>
-              <div className="text-xl font-extrabold text-slate-900">{prjRows.length} 個套件資產</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">具備特定版號套用記錄</p>
+              <div className="text-xl font-extrabold text-slate-900">{prjRows.length} 項產品</div>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-                <span>待處置工單 (OPEN)</span>
+                <span>CVE 分析數</span>
                 <ShieldAlert className="w-4 h-4 text-amber-600" />
               </div>
-              <div className="text-xl font-extrabold text-amber-600">{activeTicketsCount} 件待解決</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">需於 SLA 期限內矯正</p>
+              <div className="text-xl font-extrabold text-amber-600">{prjCves.length} 條 CVE</div>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-                <span>資安豁免狀態 (WAIVED)</span>
-                <CheckSquare className="w-4 h-4 text-purple-600" />
+                <span>CISA KEV 在野攻擊</span>
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
               </div>
-              <div className="text-xl font-extrabold text-purple-700">{waivedTicketsCount} 件特許豁免</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">含補償控制與核准紀錄</p>
+              <div className={`text-xl font-extrabold ${prjKevCount > 0 ? 'text-rose-700' : 'text-slate-900'}`}>{prjKevCount} 項</div>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
@@ -1288,7 +1361,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <Bell className="w-4 h-4 text-amber-600" />
               </div>
               <div className="text-xl font-extrabold text-amber-700">CVSS ≥ {prj.notifyMinCvss ?? 7}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">低於門檻不觸發通知</p>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
@@ -1297,7 +1369,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <ShieldAlert className="w-4 h-4 text-rose-600" />
               </div>
               <div className="text-xl font-extrabold text-rose-700">{maxProjectCvss > 0 ? maxProjectCvss.toFixed(1) : '無資料'}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">目前綁定資產最高風險分數</p>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
@@ -1305,12 +1376,9 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <span>通知管道與頻率</span>
                 <Clock className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-xs font-bold text-emerald-700 truncate pt-1">
-                CVE {getFrequencyLabel(prj.cveNotifyFrequency || prj.notifyFrequency).label}
+              <div className="text-xl font-extrabold text-emerald-700 truncate">
+                {savedNotify.cveNotifyEnabled ? (frequencyOptionLabel[savedNotify.cveNotifyFrequency] || savedNotify.cveNotifyFrequency) : '已停用'}
               </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {prj.teamsNotifyEnabled !== false && prj.teamsWebhookUrl ? 'Teams Webhook 已啟用' : 'Teams Webhook 未啟用'} / {prj.notifyEmail && (prj.notifyEmailRecipientIds?.length || 0) > 0 ? `Email 已設定 ${prj.notifyEmailRecipientIds!.length} 位` : 'Email 未設定收件人'}
-              </p>
             </div>
           </div>
         )}
@@ -1319,14 +1387,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         {activeDetailSubTab === 'general' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-6">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
-                  <Building2 className="w-4 h-4 text-blue-600" />
-                  <span>專案基本架構與聯繫人員</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">定義專案邊界、歸屬部門以及責任承擔團隊</p>
-              </div>
-
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
+                <Building2 className="w-4 h-4 text-blue-600" />
+                <span>專案基本資訊</span>
+              </h3>
               <button
                 onClick={() => openEditModal(prj)}
                 className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs flex items-center space-x-1 transition-colors border border-blue-200"
@@ -1345,7 +1409,6 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </span>
                   <span className="text-base font-extrabold text-slate-900">{prj.name}</span>
                 </div>
-                <p className="text-xs text-slate-600">{prj.description || '無描述'}</p>
               </div>
 
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2">
@@ -1398,7 +1461,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <div className="border-b border-slate-200 pb-3">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
                 <Server className="w-4 h-4 text-blue-600" />
-                <span>此專案之部署環境清單</span>
+                <span>部署環境設定</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 各客戶/專案所使用的環境不盡相同，請於此自行維護（預設 DEV / SIT / UAT / PRD），供「使用產品清單」頁籤中的「部署環境」選單使用。
@@ -1467,7 +1530,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
                   <Layers className="w-4 h-4 text-blue-600" />
-                  <span>套用到此專案之資產產品與特定版本</span>
+                  <span>使用產品清單</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   可為不同專案個別指定產品的「目標套用版本號」、「部署環境」與「自訂備註」
@@ -1774,21 +1837,45 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         {/* SUB TAB 3: Notifications & Frequency Settings */}
         {activeDetailSubTab === 'notifications' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-6">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
-                <Bell className="w-4 h-4 text-indigo-600" />
-                <span>專案個別通知頻道與發送頻率設定</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                設定 CVE 通知頻率與通報頻道。產品版本更新通知已改由「系統管理 &gt; 產品版本監控」統一發送，可於「產品版本」頁檢視。
-              </p>
+            <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
+                  <Bell className="w-4 h-4 text-indigo-600" />
+                  <span>通知管道與頻率設定</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  設定 CVE 通知頻率與通報頻道，修改後請按「儲存設定」才會生效。產品版本更新通知已改由「系統管理 &gt; 產品版本監控」統一發送，可於「產品版本」頁檢視。
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {notifyDirty && <span className="text-[11px] font-bold text-amber-600">● 有尚未儲存的變更</span>}
+                {!notifyDirty && notifySaveNotice && (
+                  <span className={`text-[11px] font-bold ${notifySaveNotice.startsWith('儲存失敗') ? 'text-rose-600' : 'text-emerald-700'}`}>
+                    {notifySaveNotice.startsWith('儲存失敗') ? '' : '✔ '}{notifySaveNotice}
+                  </span>
+                )}
+                <button
+                  onClick={() => { setNotifyDraft(null); setNotifySaveNotice(null); }}
+                  disabled={!notifyDirty || isSavingNotify}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  還原
+                </button>
+                <button
+                  onClick={handleSaveNotify}
+                  disabled={!notifyDirty || isSavingNotify}
+                  className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-40"
+                >
+                  {isSavingNotify ? '儲存中...' : '儲存設定'}
+                </button>
+              </div>
             </div>
 
             <div className="space-y-6">
               {/* Independent Version / CVE notification schedules */}
               <div className="grid grid-cols-1 gap-4">
                 {([
-                  { kind: 'cve', title: 'CVE 漏洞通知', enabled: prj.cveNotifyEnabled !== false, frequency: prj.cveNotifyFrequency || prj.notifyFrequency || 'REALTIME', color: 'rose' },
+                  { kind: 'cve', title: 'CVE 漏洞通知', enabled: draft.cveNotifyEnabled, frequency: draft.cveNotifyFrequency, color: 'rose' },
                 ] as const).map((setting) => (
                   <div key={setting.kind} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between">
@@ -1799,18 +1886,12 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600 cursor-pointer">
                         <span>啟用</span>
                         <span className="relative inline-flex items-center cursor-pointer">
-                          <input type="checkbox" checked={setting.enabled} onChange={async (e) => {
-                            const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cveNotifyEnabled: e.target.checked }) });
-                            if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
-                          }} className="sr-only peer" />
+                          <input type="checkbox" checked={setting.enabled} onChange={(e) => patchDraft({ cveNotifyEnabled: e.target.checked })} className="sr-only peer" />
                           <div className={`w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600`}></div>
                         </span>
                       </label>
                     </div>
-                    <select value={setting.frequency} disabled={!setting.enabled} onChange={async (e) => {
-                      const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cveNotifyFrequency: e.target.value, cveNotifyNextRunAt: new Date().toISOString() }) });
-                      if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
-                    }} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 disabled:opacity-50">
+                    <select value={setting.frequency} disabled={!setting.enabled} onChange={(e) => patchDraft({ cveNotifyFrequency: e.target.value })} className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 disabled:opacity-50">
                       <option value="REALTIME">⚡ 即時</option>
                       <option value="EVERY_15_MIN">⏱️ 每 15 分鐘</option>
                       <option value="HOURLY">🕐 每小時</option>
@@ -1839,11 +1920,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                       <span className="relative inline-flex items-center cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={prj.teamsNotifyEnabled !== false}
-                          onChange={async (e) => {
-                            const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teamsNotifyEnabled: e.target.checked }) });
-                            if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
-                          }}
+                          checked={draft.teamsNotifyEnabled}
+                          onChange={(e) => patchDraft({ teamsNotifyEnabled: e.target.checked })}
                           className="sr-only peer"
                         />
                         <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
@@ -1864,22 +1942,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   <label className="block text-[11px] font-bold text-slate-600">Webhook URL</label>
                   <input
                     type="url"
-                    defaultValue={prj.teamsWebhookUrl || ''}
-                    onBlur={async (e) => {
-                      const newUrl = e.target.value.trim();
-                      if (newUrl !== (prj.teamsWebhookUrl || '')) {
-                        const res = await fetch(`/api/projects/${prj.id}`, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ teamsWebhookUrl: newUrl }),
-                        });
-                        if (res.ok) {
-                          const updated = await res.json();
-                          setActiveProjectDetail(updated);
-                          onRefreshData();
-                        }
-                      }
-                    }}
+                    value={draft.teamsWebhookUrl}
+                    onChange={(e) => patchDraft({ teamsWebhookUrl: e.target.value })}
                     placeholder="https://company.webhook.office.com/webhookb2/..."
                     className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-indigo-500 shadow-2xs"
                   />
@@ -1898,11 +1962,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     <span className="relative inline-flex items-center cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={prj.notifyEmail}
-                        onChange={async (e) => {
-                          const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notifyEmail: e.target.checked }) });
-                          if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
-                        }}
+                        checked={draft.notifyEmail}
+                        onChange={(e) => patchDraft({ notifyEmail: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
@@ -1910,7 +1971,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </label>
                 </div>
 
-                {prj.notifyEmail && (
+                {draft.notifyEmail && (
                   orgUsers.filter((u) => u.email).length === 0 ? (
                     <p className="text-[11px] text-slate-500">
                       目前「使用者清單」中沒有任何使用者填寫 Email，請先前往「系統管理 &gt; 使用者管理」設定使用者 Email 後再回來勾選收件人。
@@ -1918,17 +1979,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   ) : (
                     <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-xl overflow-hidden">
                       {orgUsers.filter((u) => u.email).map((u) => {
-                        const checked = (prj.notifyEmailRecipientIds || []).includes(u.id);
+                        const checked = draft.notifyEmailRecipientIds.includes(u.id);
                         return (
                           <label key={u.id} className="flex items-center gap-2.5 px-3 py-2 text-xs text-slate-700 cursor-pointer hover:bg-slate-50">
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={async (e) => {
-                                const current = prj.notifyEmailRecipientIds || [];
+                              onChange={(e) => {
+                                const current = draft.notifyEmailRecipientIds;
                                 const next = e.target.checked ? [...current, u.id] : current.filter((id) => id !== u.id);
-                                const res = await fetch(`/api/projects/${prj.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notifyEmailRecipientIds: next }) });
-                                if (res.ok) { const updated = await res.json(); setActiveProjectDetail(updated); onRefreshData(); }
+                                patchDraft({ notifyEmailRecipientIds: next });
                               }}
                               className="rounded border-slate-300"
                             />
@@ -1955,26 +2015,15 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      最低觸發 CVSS 評分: <span className="text-blue-600 font-bold">{prj.notifyMinCvss || 7.0}</span>
+                      最低觸發 CVSS 評分: <span className="text-blue-600 font-bold">{draft.notifyMinCvss}</span>
                     </label>
                     <input
                       type="range"
                       min="0.0"
                       max="10.0"
                       step="0.5"
-                      defaultValue={prj.notifyMinCvss || 7.0}
-                      onChange={async (e) => {
-                        const val = parseFloat(e.target.value);
-                        const res = await fetch(`/api/projects/${prj.id}`, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ notifyMinCvss: val }),
-                        });
-                        if (res.ok) {
-                          const updated = await res.json();
-                          setActiveProjectDetail(updated);
-                        }
-                      }}
+                      value={draft.notifyMinCvss}
+                      onChange={(e) => patchDraft({ notifyMinCvss: parseFloat(e.target.value) })}
                       className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
                     />
                   </div>
@@ -1983,19 +2032,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     <label className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
-                        defaultChecked={prj.notifyCisaKevOnly || false}
-                        onChange={async (e) => {
-                          const checked = e.target.checked;
-                          const res = await fetch(`/api/projects/${prj.id}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ notifyCisaKevOnly: checked }),
-                          });
-                          if (res.ok) {
-                            const updated = await res.json();
-                            setActiveProjectDetail(updated);
-                          }
-                        }}
+                        checked={draft.notifyCisaKevOnly}
+                        onChange={(e) => patchDraft({ notifyCisaKevOnly: e.target.checked })}
                         className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                       />
                       <span>僅限 CISA KEV (已遭網路利誘攻擊漏洞)</span>
@@ -2014,7 +2052,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center space-x-2">
                   <ShieldAlert className="w-4 h-4 text-rose-600" />
-                  <span>專案產品關聯弱點情報列表 (Vulnerabilities List)</span>
+                  <span>專案產品弱點列表</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   彙整此專案套用之 {prjRows.length} 個套用項目所涵蓋之所有 CVE 弱點、CVSS 評分與處置建議

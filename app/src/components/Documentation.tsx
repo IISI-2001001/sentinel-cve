@@ -23,9 +23,9 @@ import {
   ShieldCheck,
   Info,
   Key,
-  Ticket,
   Send,
   RefreshCw,
+  History,
   LayoutGrid,
   Activity,
 } from 'lucide-react';
@@ -77,66 +77,19 @@ export const Documentation: React.FC = () => {
         '只要漏洞列入 CISA KEV，代表網路上已有攻擊行動或武器化漏洞利用工具 (Exploit)。SentinelCVE 會以 ⚠️ 警告標籤高亮提示，建議最高優先權進行 24 小時內緊急修補。',
     },
     {
-      term: 'EPSS (Exploit Prediction Scoring System)',
-      zhName: '漏洞攻擊預測評分系統',
-      tag: '預測型風險指標',
-      summary: '基於機器學習演算法預測該漏洞在未來 30 天內「實際被駭客攻擊利用」之機率百分比 (0% - 100%)。',
-      detail:
-        '傳統 CVSS 僅評估漏洞潛在破壞力，而 EPSS 則評估「被攻擊的即時可能性」。結合 CVSS + EPSS 能協助資安人員優先處理最有可能發生實體入侵的漏洞。',
-    },
-    {
-      term: 'POC (Proof of Concept)',
-      zhName: '概念驗證攻擊程式碼',
-      tag: '攻擊工具釋出',
-      summary: '資安研究人員或攻擊者公開發布之說明如何觸發該漏洞的示範性 Code 或腳本。',
-      detail:
-        '當 CVE 具備公開 POC 時，門檻低之「腳本小子」亦能輕易進行自動化掃描與入侵，修補緊迫性顯著提升。',
-    },
-    {
-      term: 'Remediation Ticket (資安處置工單)',
-      zhName: '安全性修補工單與處置流程',
-      tag: '營運處置核心',
-      summary: '針對特定專案、產品資產或個別 CVE 漏洞所派發之追蹤任務卡片。',
-      detail:
-        '包含指派負責人員、優先等級 (CRITICAL, HIGH, MEDIUM, LOW)、SLA 處理期限、執行摘要、根因分析、修補步驟、臨時緩和措施與資安掃描複測指令。',
-    },
-    {
-      term: 'Product Upgrade Matrix (產品版本升級對照)',
-      zhName: '產品現行版本與升級修補對照表',
-      tag: '資產版本矩陣',
-      summary: '專案內部比對受監控資產現有版本 (Current Version) 與推薦修補版本 (Recommended Version) 之對照清單。',
-      detail:
-        '系統自動分析最新升級版號（如 nginx 1.22.0 ➜ 1.26.1）能消除多少個已有 CVE 漏洞，並支援指派產品修補工單與追蹤處置進度。',
-    },
-    {
-      term: 'SLA (Service Level Agreement)',
-      zhName: '資安漏洞修補服務等級協定',
-      tag: '營運處置時效',
-      summary: '企業內部訂定之漏洞處置應變時效 SLA 規範。',
-      detail:
-        '系統標準預設處置規範：CRITICAL 極危漏洞限時 ≤ 24 小時修補完成；HIGH 高危漏洞限時 ≤ 72 小時修補完成；MEDIUM 中危限時 ≤ 7 天；LOW 低危限時 ≤ 15 天。',
-    },
-    {
       term: 'Incoming Webhook & MessageCard',
       zhName: '即時訊息鉤子與互動式卡片',
       tag: '自動通報機制',
       summary: '利用 HTTP POST JSON 將結構化 MessageCard 通知發送至 Microsoft Teams 工作流程或頻道。',
       detail:
-        '本系統由各專案分別設定負責人與處理人 Webhook，版本與 CVE 可使用不同頻率，並支援連線測試及手動發送。',
+        '每個專案可設定一組 Teams Webhook 與 Email 收件人，並支援連線測試及手動發送。',
     },
     {
       term: 'Notification Deduplication',
       zhName: '通知去重與變更觸發',
       tag: '通知控制',
-      summary: '自動通知僅在版本狀態或符合條件的 CVE 出現新變化時再發送，避免重複洗版。',
-      detail: '手動發送可略過一般去重並重送當前內容；但已結案工單對應的版本與 CVE 會永久從即時、排程與手動通知排除。',
-    },
-    {
-      term: 'Ticket Lifecycle',
-      zhName: '資安修補工單生命週期',
-      tag: '狀態管理',
-      summary: 'OPEN 待處理、IN_PROGRESS 處理中、RESOLVED 已解決、CLOSED 已結案、WAIVED 已豁免。',
-      detail: '已解決必須填寫處理說明，仍可進行複測與審核；已結案代表流程正式完成，對應項目會移入「已結案／不再通知」區域。',
+      summary: '自動通知僅在符合條件的 CVE 出現新變化時再發送，避免重複洗版。',
+      detail: '手動發送可略過一般去重並重送當前內容。',
     },
   ];
 
@@ -150,10 +103,10 @@ export const Documentation: React.FC = () => {
 
   const docTabs = [
     { id: 'releases', label: '版本更新內容', title: '版本更新內容 (Release Notes)', desc: '依版本列出新增、調整與修正項目。', icon: Sparkles, active: 'text-blue-700 border-blue-200', iconCls: 'text-blue-600' },
-    { id: 'glossary', label: '專業名詞解釋', title: '專業名詞解釋 (Glossary)', desc: 'CVE、CPE、CVSS、KEV、EPSS、SLA 與 Ticket 名詞繁體中文對照。', icon: BookOpen, active: 'text-indigo-700 border-indigo-200', iconCls: 'text-indigo-600' },
-    { id: 'sources', label: '資料來源與弱點查找', title: '資料來源與弱點查找 (Data Sources)', desc: 'NVD、CISA KEV、OSV、EPSS 權威資料來源與弱點查找方式。', icon: Database, active: 'text-emerald-700 border-emerald-200', iconCls: 'text-emerald-600' },
+    { id: 'glossary', label: '專業名詞解釋', title: '專業名詞解釋 (Glossary)', desc: 'CVE、CPE、CVSS、KEV 與通知名詞繁體中文對照。', icon: BookOpen, active: 'text-indigo-700 border-indigo-200', iconCls: 'text-indigo-600' },
+    { id: 'sources', label: '資料來源與弱點查找', title: '資料來源與弱點查找 (Data Sources)', desc: 'NVD、CISA KEV、OSV 資料來源與弱點查找方式。', icon: Database, active: 'text-emerald-700 border-emerald-200', iconCls: 'text-emerald-600' },
     { id: 'sop', label: '系統頁面與模組 SOP', title: '系統頁面與模組 SOP', desc: '各頁面與模組的操作說明與標準作業流程。', icon: Settings, active: 'text-teal-700 border-teal-200', iconCls: 'text-teal-600' },
-    { id: 'workflow', label: '通知與處置流程', title: '通知與處置流程 (Workflow)', desc: '通知條件、工單狀態流程與處置步驟。', icon: Bell, active: 'text-amber-700 border-amber-200', iconCls: 'text-amber-600' },
+    { id: 'workflow', label: '通知與處置流程', title: '通知與處置流程 (Workflow)', desc: '掃描、通知條件與處置步驟。', icon: Bell, active: 'text-amber-700 border-amber-200', iconCls: 'text-amber-600' },
     { id: 'faq', label: '常見問答 FAQ', title: '常見問答 (FAQ)', desc: '常見操作與通知問題的解答。', icon: HelpCircle, active: 'text-rose-700 border-rose-200', iconCls: 'text-rose-600' },
   ] as const;
   const currentTab = docTabs.find((x) => x.id === activeTab) || docTabs[0];
@@ -172,7 +125,7 @@ export const Documentation: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            依目前系統實際邏輯整理的版本更新、資安名詞、資料來源、操作 SOP、通知與工單狀態流程及 FAQ。
+            依目前系統實際邏輯整理的版本更新、資安名詞、資料來源、操作 SOP、通知流程及 FAQ。
           </p>
         </div>
 
@@ -281,7 +234,7 @@ export const Documentation: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜尋專業資安名詞 (如: CVE, CPE, CVSS, CISA KEV, EPSS, Ticket, SLA...)"
+              placeholder="搜尋專業資安名詞 (如: CVE, CPE, CVSS, CISA KEV, Webhook...)"
               className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 shadow-2xs"
             />
           </div>
@@ -383,50 +336,6 @@ export const Documentation: React.FC = () => {
                 <div className="pt-1 text-[11px] text-rose-600 font-mono font-semibold">即時實戰威脅高亮標示</div>
               </div>
 
-              {/* Source 3 */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-purple-300 transition-all space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded bg-purple-100 text-purple-800">
-                    FIRST 國際組織
-                  </span>
-                  <a
-                    href="https://www.first.org/epss/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-slate-400 hover:text-purple-600"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">FIRST EPSS (Exploit Prediction)</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  基於歷史資料與機器學習模型評估未來 30 天內漏洞被「武器化攻擊利用」之機率百分比 (0-100%)，協助資安團隊預防性修補。
-                </p>
-                <div className="pt-1 text-[11px] text-purple-600 font-mono font-semibold">每日動態機器學習模型</div>
-              </div>
-
-              {/* Source 4 */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-amber-300 transition-all space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                    MITRE CVE Org
-                  </span>
-                  <a
-                    href="https://cve.mitre.org/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-slate-400 hover:text-amber-600"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">MITRE CVE List</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  全球 CVE 國際標準命名與編號核發機構，確保每一筆軟體漏洞都有唯一的 CVE-YYYY-NNNN 識別碼。
-                </p>
-                <div className="pt-1 text-[11px] text-amber-600 font-mono font-semibold">全球資安共通標準語法</div>
-              </div>
-
               {/* Source 5 */}
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-emerald-300 transition-all space-y-2">
                 <div className="flex items-center justify-between">
@@ -460,10 +369,10 @@ export const Documentation: React.FC = () => {
                 </span>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    本平台產品 (Product / CPE) 與安全弱點之查找與派單實作方法
+                    本平台產品 (Product / CPE) 與安全弱點之查找實作方法
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    說明 SentinelCVE 平台最新頁面架構下，如何精準進行產品/CPE 對照維護、點擊 CVE 彈窗查看詳細資訊與派發修補工單。
+                    說明如何維護產品/CPE 對照、於專案綁定產品掃描，以及點擊 CVE 查看詳細資訊。
                   </p>
                 </div>
               </div>
@@ -483,7 +392,7 @@ export const Documentation: React.FC = () => {
                   <div className="text-[10px] font-bold text-indigo-300">STEP 1</div>
                   <div className="text-xs font-bold text-white">資產 CPE 特徵化</div>
                   <p className="text-[11px] text-slate-300 leading-snug">
-                    系統將輸入的產品名稱或 CPE 語法解析為結構化 Key-Value 標籤，或由上傳之 .txt 檔提取軟體關鍵字。
+                    系統將輸入的產品名稱或 CPE 語法解析為結構化標籤。
                   </p>
                 </div>
 
@@ -505,9 +414,9 @@ export const Documentation: React.FC = () => {
 
                 <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-xl border border-white/10 space-y-1.5">
                   <div className="text-[10px] font-bold text-indigo-300">STEP 4</div>
-                  <div className="text-xs font-bold text-white">告警與工單派發</div>
+                  <div className="text-xs font-bold text-white">告警通知</div>
                   <p className="text-[11px] text-slate-300 leading-snug">
-                    依專案 CVSS/KEV 條件觸發 Teams Webhook 通知，並可建立包含 Workaround 與複測步驟的修補工單。
+                    依專案 CVSS/KEV 條件，透過 Teams Webhook 與 Email 通知。
                   </p>
                 </div>
               </div>
@@ -517,7 +426,7 @@ export const Documentation: React.FC = () => {
             <div className="space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
                 <Sliders className="w-4 h-4 text-blue-600" />
-                <span>平台提供的 4 種產品與弱點查找與派單實作方法</span>
+                <span>平台提供的 3 種產品與弱點查找實作方法</span>
               </h3>
 
               {/* Method 1 */}
@@ -544,7 +453,7 @@ export const Documentation: React.FC = () => {
                     </li>
                     <li>將查得的 vendor:product 候選結果儲存為快取，供專案中綁定產品與版本時重複使用。</li>
                     <li>
-                      <strong>平台運作邏輯：</strong>系統排程（或手動掃描）會依現有產品清單與專案套用版本查詢官方版本來源、NVD 及 OSV 等弱點資料；符合專案條件的弱點才會透過 Teams Webhook 通知。
+                      <strong>平台運作邏輯：</strong>系統排程（或手動掃描）會依現有產品清單與專案套用版本查詢官方版本來源、NVD 及 OSV 等弱點資料；符合專案條件的弱點才會透過 Teams Webhook 或 Email 通知。
                     </li>
                   </ol>
                 </div>
@@ -585,55 +494,26 @@ export const Documentation: React.FC = () => {
                       方法三
                     </span>
                     <div>
-                      <h4 className="text-sm font-bold text-slate-900">使用產品管理頁面查詢 / 手動維護 CPE 對照</h4>
-                      <p className="text-xs text-slate-500">適合情境：需要補齊新產品的標準 CPE vendor:product 對照，供後續比對使用。</p>
+                      <h4 className="text-sm font-bold text-slate-900">於專案綁定產品並掃描弱點</h4>
+                      <p className="text-xs text-slate-500">適合情境：為專案指定實際使用的產品、版本與環境，取得該版本的 CVE 與 KEV 狀況。</p>
                     </div>
                   </div>
                   <span className="text-[11px] font-extrabold px-2.5 py-1 bg-purple-100 text-purple-800 rounded-lg shrink-0 self-start sm:self-auto">
-                    主選單：系統管理 &gt; 產品管理
-                  </span>
-                </div>
-                <div className="text-xs text-slate-700 space-y-2 leading-relaxed">
-                  <ol className="list-decimal list-inside pl-2 space-y-1.5">
-                    <li>在「系統管理 &gt; 產品管理」中輸入產品名稱，點擊「查詢並更新」向 NVD 取得候選結果。</li>
-                    <li>若 NVD 查無結果，可點擊「手動新增」直接維護產品名稱與 CPE 清單。</li>
-                    <li>
-                      <strong>平台運作邏輯：</strong>平台會將儲存的 CPE 對照快取提供給專案套用與弱點比對流程，避免重複查詢相同產品。
-                    </li>
-                  </ol>
-                </div>
-              </div>
-
-              {/* Method 4 */}
-              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center space-x-2">
-                    <span className="w-7 h-7 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0">
-                      方法四
-                    </span>
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900">專案產品版本升級對照表與修補工單派發</h4>
-                      <p className="text-xs text-slate-500">適合情境：專案經理與 DevSecOps 團隊快速評估整體專案升級版本並建立修補工單。</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-extrabold px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg shrink-0 self-start sm:self-auto">
                     主選單：專案管理
                   </span>
                 </div>
                 <div className="text-xs text-slate-700 space-y-2 leading-relaxed">
                   <ol className="list-decimal list-inside pl-2 space-y-1.5">
-                    <li>進入<strong>「專案管理」</strong>，選擇特定專案切換至<strong>「產品版本與升級對照」</strong>或<strong>「資安處置工單」</strong>頁籤。</li>
+                    <li>進入<strong>「專案管理」</strong>，開啟專案並切換至<strong>「使用產品清單」</strong>頁籤。</li>
+                    <li>新增產品、版本與部署環境，並可對單一產品執行掃描。</li>
                     <li>
-                      檢視受影響產品之現有版本與推薦升級版本（如 <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200 font-mono text-slate-800">1.22.0 ➜ 1.26.1</code>），點擊產品旁之<strong>「指派升級修補工單」</strong>。
-                    </li>
-                    <li>
-                      也可直接於「資安處置工單」頁籤建立或指派工單，追蹤專案內各項漏洞修補進度。
+                      掃描結果顯示於<strong>「專案產品弱點列表」</strong>，儀表板亦會彙整各專案產品版本的 CVE / KEV 狀況。
                     </li>
                   </ol>
                 </div>
               </div>
 
-              {/* Extra Tip: How to get valid CPEs */}
+              {/* Tip */}
               <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-900 space-y-2">
                 <div className="font-bold flex items-center space-x-1.5 text-amber-950">
                   <Key className="w-4 h-4 text-amber-700" />
@@ -654,10 +534,10 @@ export const Documentation: React.FC = () => {
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
               <ShieldCheck className="w-5 h-5 text-blue-600" />
-              <span>SentinelCVE 系統四大頁面與模組操作指南 (SOP)</span>
+              <span>SentinelCVE 系統頁面與模組操作指南 (SOP)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              引導您熟悉系統四大主功能選單的使用情境、快捷按鈕與最佳實踐步驟。
+              各主功能選單的使用情境與操作步驟。
             </p>
           </div>
 
@@ -671,10 +551,10 @@ export const Documentation: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">總覽儀表板 (Dashboard)</h3>
               </div>
               <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
-                <li><strong>資安態勢全景：</strong>即時統計受監控總資產數、待處置威脅警報數、CISA KEV 攻擊數與 CVE 資料庫總分析數。</li>
-                <li><strong>頂部全站即時掃描：</strong>點擊右上角「即時掃描」按鈕，觸發全站資產與最新 NVD 漏洞數據比對。</li>
+                <li><strong>統計卡片：</strong>產品使用總數、CVE 分析數、待處置威脅警報、CISA KEV 在野攻擊（僅統計專案綁定產品的 CVE，依 CVE ID 去重）。</li>
+                <li><strong>專案產品版本風險：</strong>以專案綁定的產品版本列出各自的 CVE / CISA KEV 狀況（依風險排序，未掃描者顯示「尚未掃描」），可展開查看 CVE。</li>
                 <li><strong>🔔 警報通知下拉選單：</strong>點擊頂部鈴鐺圖示，可快速檢視與標記未處置高危警報，點擊 CVE 編號直接彈出分析 Drawer。</li>
-                <li><strong>圖表分析與最新 Feed：</strong>提供 CVSS 評分分佈圓餅圖，與即時監控到的最新 CVE Feed 列表。</li>
+                <li><strong>圖表分析：</strong>CVSS 風險等級分佈與重點監控資產狀態。</li>
               </ul>
             </div>
 
@@ -684,15 +564,14 @@ export const Documentation: React.FC = () => {
                 <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                   02
                 </span>
-                <h3 className="text-sm font-bold text-slate-900">專案管理 (Project Manager &amp; Ticket Center)</h3>
+                <h3 className="text-sm font-bold text-slate-900">專案管理 (Project Manager)</h3>
               </div>
               <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
-                <li><strong>專案建立與團隊成員：</strong>管理專案代碼、名稱、負責人、處理人與各自 Teams Webhook。</li>
-                <li><strong>版本/CVE 獨立通知：</strong>分別啟用並設定即時、15 分鐘、每小時、每日或每週頻率；兩個頁籤均可手動發送。</li>
-                <li><strong>產品版本與升級對照 (Upgrade Matrix)：</strong>顯示受監控資產現有版本與推薦安全版本（如 nginx 1.22.0 ➜ 1.26.1），點擊可快速指派升級工單。</li>
-                <li><strong>資安處置工單看板：</strong>集中管理 OPEN、IN_PROGRESS、RESOLVED、CLOSED 與 WAIVED；RESOLVED 必須填寫處理說明。</li>
-                <li><strong>結案排除：</strong>CLOSED 工單對應的版本/CVE 另行顯示，並不再納入即時、排程或手動通知。</li>
-                <li><strong>工單指派與追蹤：</strong>可由產品版本對照或弱點列表快速建立工單，並在工單看板追蹤處置進度。</li>
+                <li><strong>專案清單：</strong>可切換清單／卡片檢視，支援搜尋、部門篩選、排序與分頁。</li>
+                <li><strong>專案詳情 5 個頁籤：</strong>專案基本資訊、部署環境設定、使用產品清單、通知管道與頻率設定、專案產品弱點列表。</li>
+                <li><strong>使用產品清單：</strong>新增、掃描、移除專案套用的產品，並依部署環境篩選。</li>
+                <li><strong>通知管道與頻率設定：</strong>設定 CVE 通知頻率、Teams Webhook、Email 收件人、CVSS 門檻與僅限 KEV；修改後須按「儲存設定」才會生效，亦可手動發送。</li>
+                <li><strong>專案產品弱點列表：</strong>檢視該專案各套用產品最近一次掃描的弱點，可搜尋與依嚴重度篩選。</li>
               </ul>
             </div>
 
@@ -702,33 +581,11 @@ export const Documentation: React.FC = () => {
                 <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                   03
                 </span>
-                <h3 className="text-sm font-bold text-slate-900">系統管理 (System Manager - 3 大核心子頁籤)</h3>
+                <h3 className="text-sm font-bold text-slate-900">產品版本 (Version Feed)</h3>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
-                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>⏱️ 自動排程與觸發機制</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600">設定定時掃描週期（每幾小時/每日）與 Teams / Email 通報開關。</p>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
-                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
-                    <Layers className="w-3.5 h-3.5" />
-                    <span>📦 產品管理</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600">維護產品名稱與 CPE 對照快取，供專案資產關聯與弱點比對使用。</p>
-                </div>
-
-                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
-                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
-                    <Terminal className="w-3.5 h-3.5" />
-                    <span>📋 系統操作與稽核日誌</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600">即時紀錄全站系統設定變更、掃描觸發、工單建立與 Webhook 派送軌跡 Audit Log。</p>
-                </div>
-              </div>
+              <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
+                <li><strong>產品版本更新：</strong>檢視已設定版本來源的產品最新版本；新版本通知由「系統管理 &gt; 產品版本監控」設定。</li>
+              </ul>
             </div>
 
             {/* Page 4 */}
@@ -737,13 +594,72 @@ export const Documentation: React.FC = () => {
                 <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
                   04
                 </span>
+                <h3 className="text-sm font-bold text-slate-900">系統管理 (System Manager)</h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>⏱️ 自動排程</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">設定全域弱點掃描與 CPE 對照自動更新排程，按「儲存設定」生效，並可立即手動觸發一次掃描。</p>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>📦 產品管理</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">維護產品名稱與 CPE 對照快取。</p>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <History className="w-3.5 h-3.5" />
+                    <span>🔖 產品版本監控</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">設定各產品的版本來源與全域 Teams／Email 新版本通知。</p>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>👥 使用者管理／角色與權限</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">維護部門、使用者與角色；各系統管理功能可授權為無／檢視／管理。</p>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <Key className="w-3.5 h-3.5" />
+                    <span>🔑 NVD API／資料庫設定／Email SMTP</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">設定 NVD API Key、資料庫連線與寄信用 SMTP。</p>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                  <div className="font-bold text-xs text-blue-700 flex items-center space-x-1">
+                    <Terminal className="w-3.5 h-3.5" />
+                    <span>📋 系統日誌</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">紀錄系統設定變更、掃描觸發與通知派送軌跡。</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Page 5 */}
+            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex items-center space-x-2">
+                <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0">
+                  05
+                </span>
                 <h3 className="text-sm font-bold text-slate-900">系統說明 (System Documentation)</h3>
               </div>
               <ul className="text-xs text-slate-700 space-y-1.5 list-disc list-inside pl-2 leading-relaxed">
                 <li><strong>版本更新內容：</strong>依版本列出每次升版新增、調整與修正的項目。</li>
-                <li><strong>專業名詞解釋：</strong>收錄 CVE、CPE、CVSS、CISA KEV、EPSS、SLA 與 Ticket 名詞繁體中文對照。</li>
-                <li><strong>資料來源與查找：</strong>詳列 NIST NVD、CISA KEV、OSV.dev 等權威數據來源與 4 種實作查找方法。</li>
-                <li><strong>通知與處置流程與 FAQ：</strong>說明掃描、篩選、Teams 通知、派單、解決、結案及停止通知的實際運作。</li>
+                <li><strong>專業名詞解釋：</strong>收錄 CVE、CPE、CVSS、CISA KEV 與通知相關名詞。</li>
+                <li><strong>資料來源與弱點查找：</strong>NIST NVD、CISA KEV、OSV.dev 與查找方法。</li>
+                <li><strong>通知與處置流程與 FAQ：</strong>說明掃描、篩選與通知的實際運作。</li>
               </ul>
             </div>
           </div>
@@ -759,7 +675,7 @@ export const Documentation: React.FC = () => {
               <span>SentinelCVE 自動化聯防管道 (Closed-Loop Automation Architecture)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              系統如何實現從「資產清單」&rarr;「官方版本與弱點檢索」&rarr;「風險篩選」&rarr;「Teams 通知與工單追蹤」的處置閉環。
+              系統如何從「專案產品清單」&rarr;「官方弱點檢索」&rarr;「條件篩選」&rarr;「Teams／Email 通知」。
             </p>
           </div>
 
@@ -770,7 +686,7 @@ export const Documentation: React.FC = () => {
               </span>
               <h3 className="text-xs font-bold text-slate-900">1. 常駐排程自動發起</h3>
               <p className="text-[11px] text-slate-600 leading-snug">
-                系統排程器 (Scheduler) 定時讀取既有產品清單與專案套用版本資料，執行弱點比對。
+                系統排程器 (Scheduler) 依「系統管理 &gt; 自動排程」設定的週期，讀取各專案套用的產品與版本，執行弱點掃描。
               </p>
             </div>
 
@@ -786,21 +702,21 @@ export const Documentation: React.FC = () => {
 
             <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 space-y-2">
               <span className="text-[10px] font-extrabold text-purple-700 uppercase bg-purple-100 px-2 py-0.5 rounded">
-                Stage 3: 工單與通知處置
+                Stage 3: 條件篩選
               </span>
-              <h3 className="text-xs font-bold text-slate-900">3. 建立處置工單</h3>
+              <h3 className="text-xs font-bold text-slate-900">3. 依專案條件篩選</h3>
               <p className="text-[11px] text-slate-600 leading-snug">
-                系統依專案 CVSS 門檻與 CISA KEV 條件篩選；使用者可建立處置計畫、Workaround 與複測建議，再由人員確認派單。
+                系統依專案 CVSS 門檻與僅限 CISA KEV 條件篩選需通知的 CVE。
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
               <span className="text-[10px] font-extrabold text-emerald-700 uppercase bg-emerald-100 px-2 py-0.5 rounded">
-                Stage 4: 即時團隊聯防
+                Stage 4: 團隊通知
               </span>
-              <h3 className="text-xs font-bold text-slate-900">4. Teams 通知與狀態閉環</h3>
+              <h3 className="text-xs font-bold text-slate-900">4. Teams／Email 通知</h3>
               <p className="text-[11px] text-slate-600 leading-snug">
-                依版本/CVE 獨立頻率發送易讀 MessageCard，並將工單狀態回映至對應項目；正式結案後停止後續通知。
+                依專案設定的頻率發送 Teams MessageCard 與 Email；內容無變化時不重送。
               </p>
             </div>
           </div>
@@ -811,7 +727,7 @@ export const Documentation: React.FC = () => {
               <span>自動化設定控制集中管理</span>
             </div>
             <p>
-              「系統管理」負責掃描排程、產品管理、產品版本監控（全域 Teams／Email，每個產品可設定版本來源：endoflife.date、GitHub、套件庫、RSS、JSON 或專屬程式，未設定者不檢查；結果見頂部「產品版本」頁）與稽核日誌；Teams Webhook、CVSS/KEV 條件及 CVE 通知頻率由各專案獨立管理。系統管理的每個功能可依角色授權為「無／檢視／管理」：管理員於「系統管理 &gt; 角色與權限」建立角色，再於「使用者管理」指派給使用者；僅有檢視權限時為唯讀，API Key、Webhook 等機敏欄位會遮罩，且只會看到有權限的頁籤。
+              「系統管理」負責掃描排程、產品管理、產品版本監控（全域 Teams／Email，每個產品可設定版本來源：endoflife.date、GitHub、套件庫、RSS、JSON 或專屬程式，未設定者不檢查；結果見頂部「產品版本」頁）、使用者與角色、NVD API、資料庫、Email SMTP 與系統日誌；Teams Webhook、Email 收件人、CVSS/KEV 條件及 CVE 通知頻率由各專案獨立管理。系統管理的每個功能可依角色授權為「無／檢視／管理」：管理員於「系統管理 &gt; 角色與權限」建立角色，再於「使用者管理」指派給使用者；僅有檢視權限時為唯讀，API Key、Webhook 等機敏欄位會遮罩，且只會看到有權限的頁籤。
             </p>
           </div>
         </div>
@@ -834,7 +750,7 @@ export const Documentation: React.FC = () => {
                 <span>系統目前有哪些主要的頂部功能選單？</span>
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed pl-5">
-                系統為 4 大主要頁面：<strong>「總覽儀表板」</strong>、<strong>「專案管理」</strong>、<strong>「系統管理」</strong>（排程/產品管理/日誌）與<strong>「系統說明」</strong>。專案 Webhook 與通知條件請在「專案管理」設定。
+                系統頂部選單為：<strong>「總覽儀表板」</strong>、<strong>「專案管理」</strong>、<strong>「產品版本」</strong>、<strong>「系統管理」</strong>（依權限顯示）與<strong>「系統說明」</strong>。專案的 Teams Webhook 與通知條件請在「專案管理」設定。
               </p>
             </div>
 
@@ -861,10 +777,10 @@ export const Documentation: React.FC = () => {
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <h3 className="text-xs font-bold text-slate-900 flex items-center space-x-1.5">
                 <span className="text-blue-600 font-extrabold">Q4.</span>
-                <span>如何對特定產品或全專案進行資安修補工單派發？</span>
+                <span>如何查看專案各產品版本的弱點？</span>
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed pl-5">
-                您可以在「專案管理」中，選擇專案並切換至「產品版本與升級對照」或「資安處置工單」，點擊個別產品旁的「指派升級修補工單」，或於工單頁籤中手動建立綜合性修補工單。
+                在「專案管理」開啟專案，於「使用產品清單」新增產品與版本並執行掃描，結果會顯示在「專案產品弱點列表」，儀表板也會彙整所有專案產品版本的 CVE / KEV 狀況。
               </p>
             </div>
 
@@ -874,7 +790,7 @@ export const Documentation: React.FC = () => {
                 <span>為何 Microsoft Teams 沒有收到通知？</span>
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed pl-5">
-                請進入該專案的「通知與頻率」頁籤，確認負責人或處理人 Teams Webhook 已設定並通過測試。再檢查 CVE 開關、頻率、CVSS 門檻與 KEV-only 條件。產品新版本通知則由管理員於「系統管理 &gt; 產品版本監控」設定全域 Teams／Email 收件人。自動通知會去重；無變化時不重送，可使用頁籤上的「手動發送」驗證。已結案項目不會再通知。
+                請進入該專案的「通知管道與頻率設定」頁籤，確認 Teams Webhook 已設定並通過測試，且已按「儲存設定」。再檢查 CVE 通知開關、頻率、CVSS 門檻與僅限 KEV 條件。產品新版本通知則由管理員於「系統管理 &gt; 產品版本監控」設定全域 Teams／Email 收件人。自動通知會去重；無變化時不重送，可使用頁籤上的「手動發送」驗證。
               </p>
             </div>
           </div>
