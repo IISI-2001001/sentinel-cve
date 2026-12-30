@@ -9,6 +9,17 @@ export interface ReleaseNote {
 // 每次升版（app/package.json）時，在陣列最前面新增一筆。
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: '0.1.7',
+    date: '2026-12-30',
+    items: [
+      { type: '新增', text: '登入加入依來源 IP 的限速（過多失敗回 429），Nginx 對登入相關端點加上請求限速，並以 ALB 附加的真實 IP 計次' },
+      { type: '新增', text: 'Nginx 加入安全標頭（X-Frame-Options、nosniff、Referrer-Policy、Permissions-Policy、HSTS）與 CSP（Report-Only），隱藏 Nginx 版本；錯誤回應不再包含 path、timestamp' },
+      { type: '新增', text: '產品版本「版本發布紀錄」表頭可排序；同版本線預設只顯示最新修補版本，可勾選「顯示歷史版本」' },
+      { type: '修正', text: 'Vertica 版本來源因官方文件改版而解析不到版本' },
+      { type: '修正', text: '專案新版本提示的「其他版本線」不再包含套用版本自身所在的版本線' },
+    ],
+  },
+  {
     version: '0.1.6',
     date: '2026-12-23',
     items: [
