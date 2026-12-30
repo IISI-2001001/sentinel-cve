@@ -1713,9 +1713,14 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                                 .filter((ev) => ev.productId === binding.productId && ev.affectedProjects.some((a) => a.projectId === prj.id && (a.environment || '') === (binding.environment || '')))
                                 .sort((x, y) => (x.detectedAt < y.detectedAt ? 1 : -1));
                               const sameIds = new Set(same.map((s) => s.id));
+                              const inOwnLine = (ev: ProductVersionEvent) => {
+                                const tv = (binding.targetVersion || '').replace(/^v/i, '');
+                                const ln = ev.versionLine;
+                                return !!tv && !!ln && (tv === ln || tv.startsWith(ln + '.'));
+                              };
                               const otherLines = new Map<string, ProductVersionEvent>();
                               versionEvents
-                                .filter((ev) => ev.productId === binding.productId && !sameIds.has(ev.id))
+                                .filter((ev) => ev.productId === binding.productId && !sameIds.has(ev.id) && !inOwnLine(ev))
                                 .forEach((ev) => {
                                   const key = ev.versionLine || ev.version;
                                   const cur = otherLines.get(key);

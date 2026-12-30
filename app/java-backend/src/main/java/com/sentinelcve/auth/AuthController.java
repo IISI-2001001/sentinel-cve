@@ -27,9 +27,11 @@ public class AuthController {
     private final JwtService jwtService;
     private final UserRepository users;
     private final PermissionService permissions;
+    private final LoginRateLimiter limiter;
 
     public AuthController(AuthService authService, JwtService jwtService, UserRepository users,
-                          PermissionService permissions) {
+                          PermissionService permissions, LoginRateLimiter limiter) {
+        this.limiter = limiter;
         this.permissions = permissions;
         this.authService = authService;
         this.jwtService = jwtService;
@@ -42,7 +44,16 @@ public class AuthController {
         Map<String, Object> b = body != null ? body : Map.of();
         String username = str(b.get("username"));
         String password = str(b.get("password"));
-        AuthService.LoginResult result = authService.login(username, password, clientIp(request));
+        String ip = clientIp(request);
+        long wait = limiter.retryAfterSeconds(ip, System.currentTimeMillis());
+        if (wait > 0) {
+            authService.audit("WARNING", "登入被拒(來源 IP 失敗次數過多): " + ip);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(wait))
+                .body(error("嘗試次數過多,請於 " + wait + " 秒後再試。"));
+        }
+        AuthService.LoginResult result = authService.login(username, password, ip);
+        if (result.status() != AuthService.LoginStatus.OK) limiter.recordFailure(ip, System.currentTimeMillis());
         if (result.status() == AuthService.LoginStatus.LOCKED) {
             return ResponseEntity.status(HttpStatus.LOCKED)
                 .body(error("登入失敗次數過多,帳號已暫時鎖定,請於 " + authService.lockMinutes() + " 分鐘後再試。"));
@@ -133,9 +144,10 @@ public class AuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
+    /** nginx overwrites X-Client-IP with the address appended by the ALB, so client-supplied XFF values are never trusted. */
     private static String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
+        String ip = request.getHeader("X-Client-IP");
+        if (ip != null && !ip.isBlank()) return ip.trim();
         return request.getRemoteAddr();
     }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { History, ExternalLink, Settings } from 'lucide-react';
+import { History, ExternalLink, Settings, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { ProductVersionEvent } from '../types';
 
 export const VERSION_FEED_SEEN_KEY = 'sentinelcve.versionFeed.lastSeen';
@@ -15,7 +15,26 @@ interface VersionFeedProps {
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString('zh-TW', { hour12: false }) : '—');
 const fmtDate = (s?: string) => (s ? s.slice(0, 10).replace(/-/g, '/') : '—');
 
+type SortKey = 'detectedAt' | 'product' | 'version' | 'line' | 'releaseDate' | 'link' | 'affected';
+
+const versionParts = (v?: string) => (v || '').replace(/^v/i, '').split(/[.\-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+const cmpVersion = (a?: string, b?: string) => {
+  const x = versionParts(a);
+  const y = versionParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+};
+
 export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isAdmin, onGoSystem, onVisited }) => {
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null);
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s && s.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
+  const sortIcon = (key: SortKey) =>
+    !sort || sort.key !== key ? <ArrowUpDown className="w-3 h-3 text-slate-300" />
+      : sort.dir === 'asc' ? <ArrowUp className="w-3 h-3 text-blue-600" /> : <ArrowDown className="w-3 h-3 text-blue-600" />;
   const prevSeen = useRef<number>(Number(localStorage.getItem(VERSION_FEED_SEEN_KEY) || 0));
   const [fProduct, setFProduct] = useState('');
   const [fProject, setFProject] = useState('');
@@ -23,6 +42,21 @@ export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isA
   const [fDays, setFDays] = useState('');
   const [fBehind, setFBehind] = useState(false);
   const [fQuery, setFQuery] = useState('');
+  const [fHistory, setFHistory] = useState(false);
+
+  // 每個「產品 + 版本線」只保留版本最大的一筆(無版本線者不分組)
+  const latestIds = useMemo(() => {
+    const best = new Map<string, ProductVersionEvent>();
+    const ids = new Set<string>();
+    events.forEach((e) => {
+      if (!e.versionLine) { ids.add(e.id); return; }
+      const k = `${e.productId}::${e.versionLine}`;
+      const cur = best.get(k);
+      if (!cur || cmpVersion(e.version, cur.version) > 0) best.set(k, e);
+    });
+    best.forEach((e) => ids.add(e.id));
+    return ids;
+  }, [events]);
 
   useEffect(() => {
     localStorage.setItem(VERSION_FEED_SEEN_KEY, String(Date.now()));
@@ -37,7 +71,8 @@ export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isA
 
   const rows = useMemo(() => {
     const now = Date.now();
-    return events.filter((e) => {
+    const filtered = events.filter((e) => {
+      if (!fHistory && !latestIds.has(e.id)) return false;
       if (fProduct && e.productName !== fProduct) return false;
       if (fProject && !e.affectedProjects.some((a) => a.projectName === fProject)) return false;
       if (fChannel && (e.channel || 'Stable') !== fChannel) return false;
@@ -46,7 +81,28 @@ export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isA
       if (fQuery && !e.version.toLowerCase().includes(fQuery.trim().toLowerCase())) return false;
       return true;
     });
-  }, [events, fProduct, fProject, fChannel, fDays, fBehind, fQuery]);
+    if (!sort) return filtered;
+    const empty = (e: ProductVersionEvent): boolean =>
+      (sort.key === 'releaseDate' && !e.releaseDate) || (sort.key === 'line' && !e.versionLine);
+    const cmp = (a: ProductVersionEvent, b: ProductVersionEvent): number => {
+      switch (sort.key) {
+        case 'detectedAt': return new Date(a.detectedAt).getTime() - new Date(b.detectedAt).getTime();
+        case 'product': return a.productName.localeCompare(b.productName);
+        case 'version': return cmpVersion(a.version, b.version);
+        case 'line': return cmpVersion(a.versionLine, b.versionLine) || (a.channel || 'Stable').localeCompare(b.channel || 'Stable');
+        case 'releaseDate': return (a.releaseDate || '').localeCompare(b.releaseDate || '');
+        case 'link': return Number(!!a.sourceUrl) - Number(!!b.sourceUrl);
+        case 'affected': return a.affectedProjects.length - b.affectedProjects.length;
+      }
+    };
+    const sign = sort.dir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const ea = empty(a);
+      const eb = empty(b);
+      if (ea !== eb) return ea ? 1 : -1;
+      return sign * cmp(a, b);
+    });
+  }, [events, fProduct, fProject, fChannel, fDays, fBehind, fQuery, sort, fHistory, latestIds]);
 
   const selectCls = 'border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white';
 
@@ -109,6 +165,9 @@ export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isA
         <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
           <input type="checkbox" checked={fBehind} onChange={(e) => setFBehind(e.target.checked)} /> 只看有專案落後的
         </label>
+        <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
+          <input type="checkbox" checked={fHistory} onChange={(e) => setFHistory(e.target.checked)} /> 顯示歷史版本
+        </label>
         <input
           value={fQuery}
           onChange={(e) => setFQuery(e.target.value)}
@@ -122,13 +181,19 @@ export const VersionFeed: React.FC<VersionFeedProps> = ({ events, lastRunAt, isA
         <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
             <tr>
-              <th className="p-2 text-left">偵測時間</th>
-              <th className="p-2 text-left">產品</th>
-              <th className="p-2 text-left">新版本</th>
-              <th className="p-2">版本線</th>
-              <th className="p-2">發布日期</th>
-              <th className="p-2 text-left">官方連結</th>
-              <th className="p-2 text-left">影響專案（目前套用版本 → 新版本）</th>
+              {([
+                ['detectedAt', '偵測時間', 'text-left'],
+                ['product', '產品', 'text-left'],
+                ['version', '新版本', 'text-left'],
+                ['line', '版本線', 'text-center'],
+                ['releaseDate', '發布日期', 'text-center'],
+                ['link', '官方連結', 'text-left'],
+                ['affected', '影響專案（目前套用版本 → 新版本）', 'text-left'],
+              ] as [SortKey, string, string][]).map(([key, label, align]) => (
+                <th key={key} onClick={() => toggleSort(key)} className={`p-2 ${align} cursor-pointer select-none hover:bg-slate-100`}>
+                  <span className={`inline-flex items-center gap-1 ${align === 'text-center' ? 'justify-center' : ''}`}>{label}{sortIcon(key)}</span>
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">

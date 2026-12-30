@@ -13,6 +13,8 @@ app:
     token-hours: ${AUTH_TOKEN_HOURS:8}
     max-failed-attempts: 5
     lock-minutes: 15
+    ip-max-failures: 10
+    ip-window-seconds: 60
     min-password-length: 8
     reset-token-minutes: 30
     cveadmin-password: ${CVEADMIN_PASSWORD:}
